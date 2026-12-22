@@ -19,7 +19,7 @@ npm run db:seed       # opcional: carrega a exibidora de exemplo
 npm run dev           # API em :3000 e front em http://localhost:5173
 ```
 
-Contas do exemplo (senha `painel123`):
+Contas do exemplo (senha `painel123`, só em desenvolvimento; em produção vale a de `SENHA_EXEMPLO`):
 
 | E-mail | Perfil |
 |---|---|
@@ -29,7 +29,7 @@ Contas do exemplo (senha `painel123`):
 | carlos@paineisabc.exemplo | Operação (campo) |
 | marketing@rotasul.exemplo | Anunciante (portal) |
 
-Para criar uma exibidora do zero, use "Criar conta" na tela de entrada: a empresa nasce com 14 dias de teste.
+Para criar uma exibidora do zero, use "Criar conta" na tela de entrada: a empresa nasce com 45 dias de teste.
 
 ### Produção
 

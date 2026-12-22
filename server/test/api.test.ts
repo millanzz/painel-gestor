@@ -6,7 +6,7 @@ import { after, before, describe, test } from 'node:test';
 import { addDays, today } from '@shared';
 import { pool } from '../src/db';
 import { criarApp } from '../src/index';
-import { SENHA_DEMO, seed } from '../src/seed';
+import { SENHA_DEMO, seed, senhaExemplo } from '../src/seed';
 
 let base = '';
 let server: any;
@@ -56,6 +56,11 @@ describe('acesso', () => {
   test('sem sessão recebe 401', async () => {
     const r = await new Cliente().get('/api/inicio');
     assert.equal(r.status, 401);
+  });
+  test('exemplo em produção exige senha própria', () => {
+    assert.throws(() => senhaExemplo({ producao: true, senhaExemplo: '' }), /SENHA_EXEMPLO/);
+    assert.throws(() => senhaExemplo({ producao: true, senhaExemplo: 'painel123' }), /SENHA_EXEMPLO/);
+    assert.equal(senhaExemplo({ producao: true, senhaExemplo: 'outra-senha-forte' }), 'outra-senha-forte');
   });
   test('senha errada', async () => {
     const r = await new Cliente().post('/api/auth/entrar', { email: 'ana@paineisabc.exemplo', senha: 'errada123' });

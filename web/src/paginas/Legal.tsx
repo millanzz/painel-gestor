@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { TERMOS_VERSAO } from '@shared';
+import { DIAS_TESTE, TERMOS_VERSAO } from '@shared';
 
 // Modelo inicial de termos e política de privacidade, escrito para a LGPD.
 // Antes de vender, revise com um advogado e preencha os dados da sua empresa.
@@ -50,7 +50,7 @@ export function Termos() {
         <p>WhatsApp, nota fiscal, e-mail e pagamentos dependem de provedores contratados pela exibidora (por exemplo Z-API e Focus NFe). O uso desses serviços segue também os termos de cada provedor. A responsabilidade fiscal pelas notas emitidas é da exibidora.</p>
       </S>
       <S t="6. Assinatura">
-        <p>O período de teste dura 14 dias. Depois, o acesso continua conforme o plano contratado. Sem pagamento, o sistema fica em modo leitura até a regularização, sem perda de dados.</p>
+        <p>O período de teste dura {DIAS_TESTE} dias. Depois, o acesso continua conforme o plano contratado. Sem pagamento, o sistema fica em modo leitura até a regularização, sem perda de dados.</p>
       </S>
       <S t="7. Disponibilidade e responsabilidade">
         <p>Trabalhamos para manter o serviço disponível e com cópias de segurança, mas podem ocorrer interrupções para manutenção ou por falhas de terceiros. Não respondemos por decisões comerciais tomadas com base nos dados cadastrados pela própria empresa.</p>

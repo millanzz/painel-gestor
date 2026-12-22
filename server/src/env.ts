@@ -26,6 +26,8 @@ export const env = {
 
   /* "1" cria a exibidora de exemplo na primeira vez que o servidor sobe (para demonstração) */
   criarExemplo: e.CRIAR_EXEMPLO === '1',
+  /* senha das contas de exemplo; obrigatória em produção (o repositório é público) */
+  senhaExemplo: e.SENHA_EXEMPLO || '',
 
   /* endereços dos provedores (trocáveis para testes) */
   focusUrl: { homologacao: e.FOCUS_URL_HOMOLOGACAO || 'https://homologacao.focusnfe.com.br', producao: e.FOCUS_URL_PRODUCAO || 'https://api.focusnfe.com.br' },

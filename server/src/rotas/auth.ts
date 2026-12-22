@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
-import { addDays, CONFIG_PADRAO, TERMOS_VERSAO, today, type Sessao } from '@shared';
+import { addDays, CONFIG_PADRAO, DIAS_TESTE, TERMOS_VERSAO, today, type Sessao } from '@shared';
 import { autenticado, COOKIE, gravarSessao } from '../contexto';
 import { pool, q, q1, tx } from '../db';
 import { env } from '../env';
@@ -48,9 +48,9 @@ async function sessao(uid: string, eid: string | null): Promise<Sessao | null> {
   };
 }
 
-/** Cria uma empresa com o usuário como administrador e 14 dias de teste. */
+/** Cria uma empresa com o usuário como administrador e o período de teste. */
 export async function criarEmpresa(c: any, uid: string, nomeUsuario: string, email: string, nomeEmpresa: string) {
-  const cfg = { ...CONFIG_PADRAO, empresa: { ...CONFIG_PADRAO.empresa, razao: nomeEmpresa, email }, plano: { id: 'pro', status: 'trial', trialAte: addDays(today(), 14), proximaCobranca: '' } };
+  const cfg = { ...CONFIG_PADRAO, empresa: { ...CONFIG_PADRAO.empresa, razao: nomeEmpresa, email }, plano: { id: 'pro', status: 'trial', trialAte: addDays(today(), DIAS_TESTE), proximaCobranca: '' } };
   const e = await q1<any>(c, 'INSERT INTO empresas (nome, config) VALUES ($1, $2) RETURNING id', [nomeEmpresa, JSON.stringify(cfg)]);
   await c.query(`INSERT INTO membros (empresa_id, usuario_id, nome, email, perfil) VALUES ($1, $2, $3, $4, 'admin')`, [e.id, uid, nomeUsuario, email]);
   return e.id as string;

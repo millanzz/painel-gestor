@@ -3,18 +3,42 @@
 // Uso: npm run db:seed   (apaga e recria a empresa "Painéis ABC Mídia (exemplo)")
 import bcrypt from 'bcryptjs';
 import path from 'node:path';
-import { addDays, CONFIG_PADRAO, criarCalendario, TERMOS_VERSAO, today } from '@shared';
+import { addDays, CONFIG_PADRAO, criarCalendario, DIAS_TESTE, TERMOS_VERSAO, today } from '@shared';
 import { inserir, pool, q1, tx } from './db';
+import { env } from './env';
 import { sincronizarOS } from './dominio';
 import { migrar } from './migrate';
 
+/** Senha usada só em desenvolvimento e nos testes. */
 export const SENHA_DEMO = 'painel123';
+export const EMPRESA_EXEMPLO = 'Painéis ABC Mídia (exemplo)';
+
+/**
+ * Senha das contas de exemplo. Em produção vem de SENHA_EXEMPLO: a senha padrão
+ * está no repositório, então qualquer pessoa conseguiria entrar com ela.
+ */
+export function senhaExemplo(cfg: { producao: boolean; senhaExemplo: string } = env) {
+  if (!cfg.producao) return cfg.senhaExemplo || SENHA_DEMO;
+  if (cfg.senhaExemplo.length < 10 || cfg.senhaExemplo.includes(SENHA_DEMO)) {
+    throw new Error('Defina SENHA_EXEMPLO com pelo menos 10 caracteres (diferente da senha padrão) para criar a exibidora de exemplo em produção.');
+  }
+  return cfg.senhaExemplo;
+}
+
+const CONTAS_EXEMPLO = `email LIKE '%@paineisabc.exemplo' OR email IN ('marketing@rotasul.exemplo','midia@faro.exemplo')`;
+
+/** Aplica a senha atual às contas de exemplo já criadas (para trocar SENHA_EXEMPLO sem recriar os dados). */
+export async function atualizarSenhaExemplo(senha = senhaExemplo()) {
+  const hash = await bcrypt.hash(senha, 10);
+  await pool.query(`UPDATE usuarios SET senha_hash = $1 WHERE ${CONTAS_EXEMPLO}`, [hash]);
+}
 
 function fotoSvg(texto: string, cor: string, fundo = '#8EC5E8') {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${fundo}"/><stop offset="1" stop-color="#DCEEF8"/></linearGradient></defs><rect width="400" height="300" fill="url(#g)"/><rect y="245" width="400" height="55" fill="#7A8B6B"/><rect x="118" y="170" width="10" height="80" fill="#444"/><rect x="272" y="170" width="10" height="80" fill="#444"/><rect x="40" y="60" width="320" height="118" fill="#222"/><rect x="46" y="66" width="308" height="106" fill="${cor}"/><text x="200" y="126" font-family="Arial,sans-serif" font-weight="700" font-size="22" fill="#fff" text-anchor="middle">${texto}</text><text x="392" y="292" font-family="Arial,sans-serif" font-size="11" fill="#fff" text-anchor="end">imagem ilustrativa</text></svg>`);
 }
 
 export async function seed() {
+  const senha = senhaExemplo();
   await migrar(false);
   const t = today();
   const C = criarCalendario({});
@@ -22,19 +46,19 @@ export async function seed() {
   const BI = (d: number) => C.biAdd(atual, d);
   const per = (a: number, b: number) => ({ ini: C.biIni(BI(a).ano, BI(a).bi), fim: C.biFim(BI(b).ano, BI(b).bi) });
   const y = new Date().getFullYear();
-  const hash = await bcrypt.hash(SENHA_DEMO, 10);
+  const hash = await bcrypt.hash(senha, 10);
 
   return tx(async (c) => {
     const velha = await q1<any>(c, `SELECT id FROM empresas WHERE nome = 'Painéis ABC Mídia (exemplo)'`);
     if (velha) await c.query('DELETE FROM empresas WHERE id = $1', [velha.id]);
-    await c.query(`DELETE FROM usuarios WHERE email LIKE '%@paineisabc.exemplo' OR email IN ('marketing@rotasul.exemplo','midia@faro.exemplo')`);
+    await c.query(`DELETE FROM usuarios WHERE ${CONTAS_EXEMPLO}`);
 
     const cfg = {
       ...CONFIG_PADRAO,
       empresa: { razao: 'Painéis ABC Mídia (exemplo)', cnpj: '11.222.333/0001-44', cidade: 'São Bernardo do Campo', uf: 'SP', email: 'contato@paineisabc.exemplo', telefone: '(11) 4000-1000' },
       pix: { chave: 'financeiro@paineisabc.exemplo', nome: 'PAINEIS ABC MIDIA', cidade: 'SAO BERNARDO' },
       sazonal: [{ nome: 'Black Friday e Natal', mesIni: 11, mesFim: 12, pct: 20 }],
-      plano: { id: 'pro', status: 'trial', trialAte: addDays(t, 20), proximaCobranca: '' },
+      plano: { id: 'pro', status: 'trial', trialAte: addDays(t, DIAS_TESTE), proximaCobranca: '' },
     };
     const emp = await q1<any>(c, 'INSERT INTO empresas (nome, config) VALUES ($1, $2) RETURNING id', ['Painéis ABC Mídia (exemplo)', JSON.stringify(cfg)]);
     const E = emp.id as string;
@@ -184,7 +208,7 @@ export async function seed() {
 if (/^seed\.(ts|js)$/.test(path.basename(process.argv[1] || ''))) {
   seed()
     .then(() => {
-      console.log('Dados de exemplo criados. Entre com qualquer conta abaixo e a senha "' + SENHA_DEMO + '":');
+      console.log('Dados de exemplo criados. Entre com qualquer conta abaixo e a senha ' + (env.producao ? 'definida em SENHA_EXEMPLO' : `"${senhaExemplo()}"`) + ':');
       console.log('  admin@paineisabc.exemplo   (Administrador)');
       console.log('  ana@paineisabc.exemplo     (Comercial)');
       console.log('  bruno@paineisabc.exemplo   (Financeiro)');

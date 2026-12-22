@@ -9,7 +9,7 @@ import { rotinas } from './dominio';
 import { env } from './env';
 import { tratarErros } from './http';
 import { iniciarMonitoramento } from './monitoramento';
-import { seed } from './seed';
+import { atualizarSenhaExemplo, EMPRESA_EXEMPLO, seed } from './seed';
 import { rotasCrud } from './crud';
 import { agenda } from './rotas/agenda';
 import { rotasArtes } from './rotas/artes';
@@ -117,8 +117,9 @@ if (ehPrincipal) {
   };
   const exemplo = async () => {
     if (!env.criarExemplo) return;
-    const tem = await pool.query(`SELECT 1 FROM empresas WHERE nome = 'Painéis ABC Mídia (exemplo)'`);
-    if (!tem.rowCount) { await seed(); console.log('[exemplo] exibidora de exemplo criada (senha painel123)'); }
+    const tem = await pool.query('SELECT 1 FROM empresas WHERE nome = $1', [EMPRESA_EXEMPLO]);
+    if (tem.rowCount) await atualizarSenhaExemplo();
+    else { await seed(); console.log('[exemplo] exibidora de exemplo criada'); }
   };
   exemplo().catch((e) => console.error('[exemplo]', e.message)).finally(rodar);
   setInterval(rodar, 60 * 60 * 1000);

@@ -49,6 +49,7 @@ Guarde essa string: é a `DATABASE_URL`. As tabelas são criadas sozinhas quando
    | `JWT_SECRET` | um texto longo e aleatório (clique em *Generate*) |
    | `STORAGE` | `banco` |
    | `CRIAR_EXEMPLO` | `1` (cria a exibidora de exemplo para demonstração) |
+   | `SENHA_EXEMPLO` | uma senha sua, com 10 caracteres ou mais (sem ela, a exibidora de exemplo não é criada) |
    | `APP_URL` | deixe para depois do primeiro deploy |
 
 5. Em **Advanced → Health Check Path**, coloque `/api/ping`.
@@ -57,7 +58,7 @@ Guarde essa string: é a `DATABASE_URL`. As tabelas são criadas sozinhas quando
 
 > Alternativa: **New → Blueprint** lê o arquivo `render.yaml` do repositório e já cria o serviço com essas variáveis. Se o Blueprint pedir cartão, use o caminho manual acima.
 
-Pronto: abra o endereço e entre com `admin@paineisabc.exemplo` / `painel123`.
+Pronto: abra o endereço e entre com `admin@paineisabc.exemplo` e a senha que você definiu em `SENHA_EXEMPLO`. Para trocá-la, mude a variável no Render: ele reinicia e a senha nova passa a valer.
 
 A cada `git push` na `main`, o Render publica a nova versão sozinho.
 
@@ -75,7 +76,7 @@ O `/api/ping` responde sem consultar o banco, então o Neon continua desligando 
 
 ## 4. Preparar a conta do cliente
 
-1. Na tela de entrada, use **Criar conta** com o e-mail do dono da exibidora. A empresa nasce com 14 dias de teste.
+1. Na tela de entrada, use **Criar conta** com o e-mail do dono da exibidora. A empresa nasce com 45 dias de teste.
 2. Em **Administração → Importar**, suba a planilha de pontos e faces dele.
 3. Em **Usuários**, convide a equipe com o perfil certo (comercial, financeiro, operação).
 4. A "Painéis ABC (exemplo)" continua lá como área de testes. Quando não precisar mais, troque `CRIAR_EXEMPLO` para `0` e apague a empresa de exemplo.

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import type { Sessao } from '@shared';
+import { DIAS_TESTE, type Sessao } from '@shared';
 import { api } from '../api';
 import { useSessao } from '../sessao';
 import { Campo, ErroCaixa, Seg } from '../ui/base';
@@ -76,7 +76,7 @@ export default function Entrar() {
           <h1 className="h-big" style={{ marginTop: 16 }}>{titulo}</h1>
           <p className="t2">
             {modo === 'entrar' && !logado && 'Agenda de faces, contratos, campo e cobrança da sua exibidora.'}
-            {modo === 'cadastro' && !logado && 'Sua empresa começa com 14 dias de teste do plano Profissional.'}
+            {modo === 'cadastro' && !logado && `Sua empresa começa com ${DIAS_TESTE} dias de teste do plano Profissional.`}
             {modo === 'convite' && 'Use o código que o administrador da exibidora te enviou.'}
             {logado && modo !== 'convite' && 'Você será o administrador da nova empresa.'}
           </p>

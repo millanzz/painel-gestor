@@ -82,7 +82,10 @@ export const VERIFICACAO: Record<string, [string, Tom]> = {
 export const RAIO_FOTO_M = 150;
 
 /** Versão vigente dos termos de uso e da política de privacidade. Mudou o texto, mude a versão. */
-export const TERMOS_VERSAO = '2026-10';
+export const TERMOS_VERSAO = '2026-12';
+
+/** Duração do período de teste de uma empresa nova. */
+export const DIAS_TESTE = 45;
 
 export const PLANOS: Record<string, { nome: string; paineis: number; usuarios: number; preco: number }> = {
   essencial: { nome: 'Essencial', paineis: 20, usuarios: 3, preco: 199 },
