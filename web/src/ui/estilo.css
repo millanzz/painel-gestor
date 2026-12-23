@@ -292,3 +292,18 @@ table.tabela { width: 100%; border-collapse: collapse; }
   .btn-sm { height: 36px; }
 }
 @media (min-width: 861px) { .so-movel { display: none !important; } }
+
+/* ---- tour pelo sistema ---- */
+.tour { position: fixed; inset: 0; z-index: 55; overflow: hidden; }
+.tour.cheio { background: rgba(22,26,31,.5); }
+.tour-foco { position: absolute; top: 0; left: 0; border-radius: var(--r-xl); box-shadow: 0 0 0 2px var(--c-brand), 0 0 0 200vmax rgba(22,26,31,.5); }
+.tour-cartao { position: absolute; width: 320px; padding: var(--s-200) var(--s-250) var(--s-250); background: #fff; border-radius: var(--r-xl); box-shadow: var(--sh-float); display: flex; flex-direction: column; gap: var(--s-150); }
+.tour-cartao:focus { outline: none; }
+.tour-cartao .icone-btn { margin: -4px -8px -4px 0; }
+.tour-mais { align-self: flex-start; margin: -4px 0 0 -8px; }
+.tour-abrir { border: 0; background: none; width: 100%; text-align: left; }
+.lado .tour-abrir { margin-top: auto; flex: none; }
+.lado .tour-abrir + .eu { margin-top: calc(-1 * var(--s-150)); }
+@media (max-width: 860px) { .tour-cartao { width: auto; } }
+@media (max-height: 800px) { .lado { gap: var(--s-150); } .nav { height: 30px; } .lado .tour-abrir + .eu { margin-top: 0; } }
+@media (prefers-reduced-motion: no-preference) { .tour-foco { transition: transform .2s ease-out, width .2s ease-out, height .2s ease-out; } }

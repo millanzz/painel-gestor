@@ -94,4 +94,6 @@ export interface Sessao {
   dono: boolean;
   /** O usuário ainda não aceitou a versão atual dos termos. */
   termosPendentes: boolean;
+  /** Ainda não viu nem dispensou o tour deste perfil. */
+  tourPendente: boolean;
 }

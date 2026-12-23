@@ -461,3 +461,14 @@ describe('assinatura', () => {
     try { assert.ok(ok(await adm.get('/api/assinantes')).length >= 2); } finally { env.donos.pop(); }
   });
 });
+
+describe('tour pelo sistema', () => {
+  test('aparece uma vez por perfil e fica dispensado em todos os aparelhos', async () => {
+    const x = await nova('Com tour');
+    assert.equal(x.sessao.tourPendente, true);
+    assert.equal((await new C().post('/api/auth/tour')).s, 401);
+    assert.equal(ok(await x.post('/api/auth/tour')).tourPendente, false);
+    const y = new C(); assert.equal(ok(await y.post('/api/auth/entrar', { email: x.email, senha: 'senha-forte-9' })).tourPendente, false);
+    assert.equal(ok(await ana.get('/api/auth/sessao')).tourPendente, true, 'não muda para as outras pessoas');
+  });
+});

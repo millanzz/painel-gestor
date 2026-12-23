@@ -6,6 +6,7 @@ import { api } from '../api';
 import { useSessao } from '../sessao';
 import { Dialogo } from './base';
 import { Icone, type NomeIcone } from './icones';
+import { Tour } from './Tour';
 
 const PRINCIPAL: [Area, string, string, NomeIcone][] = [
   ['inicio', 'Início', '/', 'inicio'],
@@ -31,6 +32,7 @@ export function Casca({ children }: { children: ReactNode }) {
   const [menuAberto, setMenuAberto] = useState(false);
   const [busca, setBusca] = useState(false);
   const [trocar, setTrocar] = useState(false);
+  const [tour, setTour] = useState(false);
   const loc = useLocation();
   const inicio = useQuery({ queryKey: ['inicio'], queryFn: () => api.get('/inicio'), enabled: vê('inicio'), staleTime: 60_000 });
   const nAcoes = inicio.data?.acoes?.length || 0;
@@ -79,6 +81,7 @@ export function Casca({ children }: { children: ReactNode }) {
           <div className="nav-grupo"><span className="nav-titulo">Cadastros</span>{CADASTROS.map((i) => item(i))}</div>
         )}
         {admin && <div className="nav-grupo"><span className="nav-titulo">Administração</span>{ADMIN.map((i) => item(i))}</div>}
+        <button className="nav tour-abrir" onClick={() => { setMenuAberto(false); setTour(true); }}><Icone n="info" /><span className="flex1">Conhecer o sistema</span></button>
         <div className="eu">
           <span className="avatar">{iniciais(sessao.usuario.nome)}</span>
           <span className="flex1 pilha">
@@ -89,6 +92,7 @@ export function Casca({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main className="quadro-wrap"><div className="quadro">{children}</div></main>
+      <Tour key={`${sessao.empresaId}-${sessao.perfil}`} aberto={tour} fechar={() => setTour(false)} />
       {busca && <Busca fechar={() => setBusca(false)} />}
       {trocar && (
         <Dialogo titulo="Suas empresas" fechar={() => setTrocar(false)} rodape={<Link to="/entrar?nova=1" className="btn btn-sec" onClick={() => setTrocar(false)}>Criar outra empresa</Link>}>

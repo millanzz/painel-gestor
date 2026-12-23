@@ -9,6 +9,9 @@
 - **Produção é cobrada à parte** e não entra na comissão nem no desconto.
 - **Preço por mês:** meses cheios contados da data de início; dias que sobram, na proporção de 30.
 
+## Tour pelo sistema
+No primeiro acesso, cada perfil recebe um convite para conhecer as suas áreas. Quem já viu ou dispensou encontra o tour em "Conhecer o sistema", no menu. Os textos e os elementos destacados ficam em `web/src/ui/tourPassos.ts`: ao mudar uma tela, confira o passo dela.
+
 ## Endereços novos da API
 | Endereço | Para quê |
 |---|---|

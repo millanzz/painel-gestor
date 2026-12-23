@@ -5,6 +5,7 @@ import { api, urlArquivo } from '../api';
 import { useSessao } from '../sessao';
 import { abrirArquivo, Badge, Carregando, ErroCaixa, useAvisos, Vazio } from '../ui/base';
 import { Icone } from '../ui/icones';
+import { Tour } from '../ui/Tour';
 import { Pix } from './Dinheiro';
 import { ACEITA_ARTE, EntregaLed, ResponderArte, VerArte } from '../ui/Arte';
 
@@ -16,6 +17,7 @@ export default function Portal() {
   const { avisar, confirmar } = useAvisos();
   const [aba, setAba] = useState<Aba>('campanhas');
   const [pix, setPix] = useState<any>(null);
+  const [tour, setTour] = useState(false);
   const q = useQuery({ queryKey: ['portal'], queryFn: () => api.get('/portal') });
   if (q.isLoading) return <Carregando />;
   if (q.error) return <div className="entrada-tela"><ErroCaixa erro={q.error} /></div>;
@@ -37,6 +39,7 @@ export default function Portal() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--c-surface)' }}>
+      <Tour aberto={tour} fechar={() => setTour(false)} />
       <header style={{ borderBottom: '1px solid var(--c-line)' }}>
         <div className="linha wrap" style={{ maxWidth: 1120, margin: '0 auto', padding: '0 var(--s-300)', minHeight: 64, gap: '12px 32px' }}>
           <div className="linha g-150"><span className="logo-mini" style={{ width: 32, height: 32, borderRadius: 8, fontSize: 12 }}>{iniciais(d.empresa.nome)}</span><span style={{ fontWeight: 600 }}>{d.empresa.nome}</span></div>
@@ -49,6 +52,7 @@ export default function Portal() {
             ))}
           </nav>
           <span className="t2 linha g-100" style={{ marginLeft: 'auto' }}><span className="esconde-movel">{d.usuario} · {d.clienteNome}</span>
+            <button className="icone-btn" aria-label="Conhecer o portal" title="Conhecer o portal" onClick={() => { setAba('campanhas'); setTour(true); }}><Icone n="info" /></button>
             <button className="icone-btn" aria-label="Sair" title="Sair" onClick={sair}><Icone n="sair" /></button></span>
         </div>
       </header>

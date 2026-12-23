@@ -33,7 +33,7 @@ async function sessao(uid: string, eid: string | null): Promise<Sessao | null> {
   const u = await q1<any>(pool, 'SELECT id, nome, email, termos_versao FROM usuarios WHERE id = $1', [uid]);
   if (!u) return null;
   const empresas = await q<any>(pool,
-    `SELECT e.id, e.nome, m.perfil, m.id AS membro_id, m.cliente_id
+    `SELECT e.id, e.nome, m.perfil, m.id AS membro_id, m.cliente_id, m.tour_visto_em
        FROM membros m JOIN empresas e ON e.id = m.empresa_id
       WHERE m.usuario_id = $1 AND m.ativo AND m.excluido_em IS NULL ORDER BY e.nome`, [uid]);
   const atual = empresas.find((e) => e.id === eid) || null;
@@ -41,6 +41,8 @@ async function sessao(uid: string, eid: string | null): Promise<Sessao | null> {
     usuario: { id: u.id, nome: u.nome, email: u.email },
     dono: env.donos.includes(String(u.email).toLowerCase()),
     termosPendentes: u.termosVersao !== TERMOS_VERSAO,
+    // Quem já viu com este perfil em outra empresa não precisa ver de novo.
+    tourPendente: !!atual && !empresas.some((e) => e.perfil === atual.perfil && e.tourVistoEm),
     empresas: empresas.map((e) => ({ id: e.id, nome: e.nome, perfil: e.perfil, membroId: e.membroId })),
     empresaId: atual?.id ?? null,
     perfil: atual?.perfil ?? null,
@@ -140,6 +142,12 @@ auth.post('/senha', autenticado, async (req, res) => {
 /** Aceite da versão atual dos termos (usuários que já tinham conta). */
 auth.post('/termos', autenticado, async (req, res) => {
   await pool.query('UPDATE usuarios SET termos_versao = $2, termos_aceitos_em = now() WHERE id = $1', [req.uid, TERMOS_VERSAO]);
+  res.json(await sessao(req.uid!, req.eid ?? null));
+});
+
+/** A pessoa viu ou dispensou o tour no perfil atual. */
+auth.post('/tour', autenticado, async (req, res) => {
+  await pool.query('UPDATE membros SET tour_visto_em = now() WHERE usuario_id = $1 AND empresa_id = $2 AND tour_visto_em IS NULL', [req.uid, req.eid ?? null]);
   res.json(await sessao(req.uid!, req.eid ?? null));
 });
 
