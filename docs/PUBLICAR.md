@@ -77,9 +77,20 @@ O `/api/ping` responde sem consultar o banco, então o Neon continua desligando 
 ## 4. Preparar a conta do cliente
 
 1. Na tela de entrada, use **Criar conta** com o e-mail do dono da exibidora. A empresa nasce com 45 dias de teste.
-2. Em **Administração → Importar**, suba a planilha de pontos e faces dele.
-3. Em **Usuários**, convide a equipe com o perfil certo (comercial, financeiro, operação).
-4. A "Painéis ABC (exemplo)" continua lá como área de testes. Quando não precisar mais, troque `CRIAR_EXEMPLO` para `0` e apague a empresa de exemplo.
+2. Em **Configurações → Importar**, suba as planilhas em CSV nesta ordem. "Conferir" mostra o que vai acontecer sem gravar nada:
+   1. **Faces e pontos** (com latitude e longitude, que servem para conferir as fotos);
+   2. **Clientes** (opcional: os que faltarem são criados junto com os contratos);
+   3. **Contratos em andamento**, uma linha por face;
+   4. **Parcelas** em aberto e já pagas.
+3. Em **Painéis → Pontos**, adicione uma foto de cada ponto: ela aparece na proposta que o cliente recebe.
+4. Em **Usuários**, convide a equipe com o perfil certo. O convite vale por 7 dias.
+5. No celular de quem cola, abra o endereço no navegador, entre e **permita a localização**. Vale adicionar à tela inicial: o roteiro abre mesmo sem internet e as fotos sobem depois.
+6. A "Painéis ABC (exemplo)" continua lá como área de testes. Quando não precisar mais, troque `CRIAR_EXEMPLO` para `0`.
+
+### Testes que só dá para fazer no aparelho real
+
+- Tirar uma foto ao lado de um painel, num iPhone e num Android, e ver se aparece "No local".
+- Pôr o celular em modo avião, tirar uma foto, voltar a internet e ver a foto subir.
 
 ## 5. Opcionais
 
@@ -88,9 +99,15 @@ O `/api/ping` responde sem consultar o banco, então o Neon continua desligando 
 - **Domínio próprio** (ex.: `app.seudominio.com.br`): Render → Settings → Custom Domains. Depois troque o `APP_URL`.
 - **Fotos fora do banco** quando passar de algumas centenas de fotos: [Supabase Storage](https://supabase.com/docs/guides/storage/s3) (sem cartão) ou Cloudflare R2 (10 GB grátis, pede cartão). Coloque `STORAGE=s3`, `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY`. As fotos antigas continuam abrindo do banco.
 
+## Cobrança da assinatura (quando virar produto)
+
+Sem configurar nada, o plano escolhido gera uma fatura e **você** dá baixa em Configurações → Plano, com o seu e-mail em `DONO_EMAILS`. Crie a sua conta antes de colocar o e-mail na variável.
+
+Para cobrar sozinho por PIX, boleto ou cartão, crie uma conta no [Asaas](https://www.asaas.com) e defina `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` (um texto seu de 32 caracteres ou mais). No Asaas, cadastre o webhook `https://SEU-ENDERECO/api/webhooks/asaas` com o mesmo token e os eventos de cobrança. Teste antes com `ASAAS_URL=https://api-sandbox.asaas.com/v3`.
+
 ## Cuidados do plano grátis
 
-- **Backup**: o Neon grátis guarda pouco histórico. Faça backup em JSON pelo sistema (Configurações → Baixar backup) toda semana.
+- **Backup**: o Neon grátis guarda pouco histórico. Baixe o backup toda semana em Configurações → Dados e conta. Ele inclui as fotos e pode ser restaurado numa empresa vazia.
 - **Espaço**: acompanhe o uso no painel do Neon. Perto de 1 GB, as gravações param; aí é hora de mover as fotos (item acima) ou assinar um plano.
 - **Banda**: o plano grátis do Render inclui alguns GB de tráfego por mês. Para um piloto com um cliente, sobra.
 - **Câmera e GPS** do celular só funcionam em `https`, o que o endereço do Render já tem.

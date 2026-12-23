@@ -248,7 +248,7 @@ function Importar() {
       </div>
       <textarea className="entrada mono" style={{ minHeight: 140, fontSize: 12 }} value={texto} onChange={(e) => { setTexto(e.target.value); setPrevia(null); }} placeholder="Ou cole o conteúdo da planilha aqui" />
       <ErroCaixa erro={erro} />
-      <div className="linha g-100"><button className="btn btn-sec" disabled={!texto} onClick={simular}>Conferir</button>{previa && <button className="btn btn-pri" onClick={importar}>Importar {previa.linhas.filter((l: any) => !l.erro).length}</button>}</div>
+      <div className="linha g-100"><button className="btn btn-sec" disabled={!texto} onClick={simular}>Conferir</button>{previa && <button className="btn btn-pri" disabled={!previa.linhas.some((l: any) => !l.erro)} onClick={importar}>Importar {previa.linhas.filter((l: any) => !l.erro).length}</button>}</div>
       {previa && (
         <div className="card tabela-wrap">
           <table className="tabela">

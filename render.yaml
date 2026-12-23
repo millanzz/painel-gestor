@@ -23,6 +23,12 @@ services:
         value: "1"
       - key: SENHA_EXEMPLO      # senha das contas de exemplo (10+ caracteres)
         sync: false
+      - key: DONO_EMAILS        # seu e-mail: dá baixa nas assinaturas (crie a conta antes)
+        sync: false
+      - key: ASAAS_API_KEY      # opcional: cobrança automática da assinatura
+        sync: false
+      - key: ASAAS_WEBHOOK_TOKEN
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

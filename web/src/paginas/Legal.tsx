@@ -68,7 +68,8 @@ export function Privacidade() {
       <S t="Quais dados tratamos">
         <p><b>Usuários do sistema:</b> nome, e-mail, senha (guardada só como hash), empresa e perfil de acesso, registros de atividade (auditoria).</p>
         <p><b>Clientes das exibidoras:</b> razão social, CNPJ ou CPF, contato, telefone, e-mail e endereço fiscal, cadastrados pela exibidora para propostas, contratos, cobrança e notas fiscais.</p>
-        <p><b>Fotos de campo:</b> imagens dos painéis com data e localização (GPS) da foto, usadas para comprovar a veiculação no local certo.</p>
+        <p><b>Fotos de campo:</b> imagens dos painéis com data e localização. A posição do aparelho é pedida só no momento da foto, com a permissão da pessoa, para comprovar a veiculação no local certo. Não acompanhamos o trajeto da equipe.</p>
+        <p><b>Aceite de propostas:</b> quem aceita uma proposta pelo link informa nome e CPF ou CNPJ, que ficam registrados com a data e o endereço IP como comprovante.</p>
       </S>
       <S t="Para que usamos">
         <p>Para prestar o serviço contratado: agenda, contratos, comprovação de veiculação, cobrança, emissão de nota fiscal e suporte. Base legal: execução de contrato e cumprimento de obrigação legal (fiscal). Não vendemos dados e não os usamos para publicidade.</p>

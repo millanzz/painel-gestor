@@ -22,9 +22,9 @@ A solução contempla diferentes perfis de acesso, incluindo administração, co
 | Módulo | Recursos |
 |---|---|
 | **Agenda e reservas** | Disponibilidade das faces, calendário por bissemana, reservas e fila de espera. |
-| **Comercial e contratos** | Propostas, aprovações, pedidos de inserção (PI), renovações e documentos. |
+| **Comercial e contratos** | Propostas por link com fotos e mapa, aceite sem login, aprovações, pedidos de inserção (PI), aditivos, produção à parte, renovações e documentos. |
 | **Gestão de painéis** | Cadastro de pontos e faces, características, preços, licenças e ocupação. |
-| **Operação de campo** | Roteiros, ordens de serviço, registro fotográfico e conferência de localização. |
+| **Operação de campo** | Roteiros que abrem sem internet, ordens de serviço, registro fotográfico, conferência de localização e exibições do LED. |
 | **Financeiro** | Lançamentos, cobranças, PIX, conciliação e emissão de NFS-e por integração. |
 | **Clientes e portal** | Gestão de anunciantes e acesso externo para acompanhamento de campanhas. |
 | **Relatórios e administração** | Indicadores, exportações, usuários, permissões, auditoria e configurações. |

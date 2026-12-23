@@ -41,6 +41,8 @@ node server/dist/index.js         # serve a API e o front na mesma porta
 
 Ou com Docker: `docker compose --profile app up --build` (API + front + banco). Defina `JWT_SECRET` e `APP_URL` de verdade.
 
+As regras do piloto estão em [`docs/PILOTO.md`](docs/PILOTO.md).
+
 **Publicar de graça (Render + Neon):** passo a passo em [`docs/PUBLICAR.md`](docs/PUBLICAR.md).
 
 ---
