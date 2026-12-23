@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { useEffect, useMemo, useState } from 'react';
 import { CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
-import { addDays, fdate, money, TIPO_LBL } from '@shared';
+import { addDays, fdate, money, precoFace, TIPO_LBL } from '@shared';
 import { Icone } from './icones';
 
 const TILES = (import.meta.env.VITE_MAPA_TILES as string) || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -28,7 +28,7 @@ function situacao(f: any, reservas: any[], hoje: string): Situacao {
   const r = reservas.find((x) => x.painelId === f.id && x.status !== 'fila' && x.ini <= hoje && x.fim >= hoje);
   if (r) return r.status === 'confirmado'
     ? { rotulo: 'No ar', cor: '#2346D6', detalhe: `${r.campanha} até ${fdate(r.fim).slice(0, 5)}` }
-    : { rotulo: 'Em opção', cor: '#6D86E8', detalhe: `${r.campanha} · opção até ${fdate(r.validade).slice(0, 5)}` };
+    : { rotulo: 'Em opção', cor: '#6D86E8', detalhe: r.validade ? `${r.campanha} · opção até ${fdate(r.validade).slice(0, 5)}` : `${r.campanha} · aguardando PI` };
   const prox = reservas.filter((x) => x.painelId === f.id && x.status !== 'fila' && x.ini > hoje).sort((a, b) => (a.ini < b.ini ? -1 : 1))[0];
   return { rotulo: 'Livre', cor: '#0F7A45', detalhe: prox ? `livre até ${fdate(addDays(prox.ini, -1)).slice(0, 5)}` : 'livre no período' };
 }
@@ -58,7 +58,7 @@ export function MapaFaces({ faces, reservas, hoje, onReservar }: { faces: any[];
                   <div className="pilha g-050" style={{ minWidth: 220, fontFamily: 'var(--f-sans)' }}>
                     <span className="mono" style={{ fontWeight: 600 }}>{f.codigo}</span>
                     <span className="xs t2">{f.endereco} · {f.cidade}</span>
-                    <span className="xs">{TIPO_LBL[f.tipo]}{f.sentido ? ` · ${f.sentido}` : ''} · {money(f.valorBi)}/BI</span>
+                    <span className="xs">{TIPO_LBL[f.tipo]}{f.sentido ? ` · ${f.sentido}` : ''} · {precoFace(f, money)}</span>
                     <span className="xs" style={{ color: s.cor, fontWeight: 500 }}>{s.rotulo}{s.detalhe ? ` · ${s.detalhe}` : ''}</span>
                     <div className="linha g-100" style={{ marginTop: 8 }}>
                       {onReservar && f.status === 'ativo' && <button className="btn btn-pri btn-sm" onClick={() => onReservar(f.id)}>Reservar</button>}
@@ -78,6 +78,25 @@ export function MapaFaces({ faces, reservas, hoje, onReservar }: { faces: any[];
         ))}
         {semCoord > 0 && <span className="warn-t">{semCoord} face(s) sem coordenadas não aparecem</span>}
       </div>
+    </div>
+  );
+}
+
+/** Mapa da proposta: só os painéis oferecidos. */
+export function MapaProposta({ faces }: { faces: any[] }) {
+  const unicos = [...new Map(faces.filter((f) => f.lat != null).map((f) => [`${f.lat},${f.lng}`, f])).values()];
+  const pontos = unicos.map((f) => [+f.lat, +f.lng] as [number, number]);
+  return (
+    <div className="card" style={{ height: 360, overflow: 'hidden' }}>
+      <MapContainer center={pontos[0]} zoom={13} style={{ height: '100%' }} scrollWheelZoom={false}>
+        <TileLayer url={TILES} attribution={ATRIB} maxZoom={19} />
+        <Enquadrar pontos={pontos} />
+        {unicos.map((f, i) => (
+          <CircleMarker key={i} center={pontos[i]} radius={10} pathOptions={{ color: '#fff', weight: 3, fillColor: '#2346D6', fillOpacity: 1 }}>
+            <Tooltip direction="top" offset={[0, -8]}>{f.endereco}</Tooltip>
+          </CircleMarker>
+        ))}
+      </MapContainer>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { useSessao } from '../sessao';
 import { Badge, Cabecalho, Carregando, Seg, useAvisos, Vazio } from '../ui/base';
 import { FormGaveta } from '../ui/formulario';
 import { Icone } from '../ui/icones';
+import { ACEITA_ARTE, ResponderArte, VerArte } from '../ui/Arte';
 
 export default function Artes() {
   const { edita } = useSessao();
@@ -15,9 +16,11 @@ export default function Artes() {
   const q = useQuery({ queryKey: ['artes', sit], queryFn: () => api.get<any[]>(`/artes${sit === 'abertas' ? '?situacao=abertas' : ''}`) });
   const situacao = (a: any) => {
     if (a.status === 'recebido') return <Badge tom="ok">Material recebido</Badge>;
+    if (a.status === 'aprovacao' && a.aguarda === 'exibidora') return <Badge tom="warn">Conferir arte do cliente</Badge>;
     if (a.ini && a.ini <= today()) return <Badge tom="bad">Colagem já começou</Badge>;
     if (a.prazo && a.prazo < today()) return <Badge tom="bad">Prazo vencido</Badge>;
     if (a.ini && daysIncl(today(), a.ini) <= 4) return <Badge tom="warn">Colagem em {daysIncl(today(), a.ini) - 1}d</Badge>;
+    if (a.status === 'aprovacao' && a.aguarda === 'cliente') return <Badge tom="info">Cliente aprovando</Badge>;
     return <Badge tom="info">{ARTE_LBL[a.status]}</Badge>;
   };
   return (
@@ -62,21 +65,33 @@ export default function Artes() {
   );
 }
 
-function ArquivoArte({ a }: { a: any }) {
+function ArquivoArte({ a: inicial }: { a: any }) {
   const { edita } = useSessao();
   const qc = useQueryClient();
   const { avisar } = useAvisos();
-  const [id, setId] = useState<string | null>(a.arquivoId);
+  const [a, setA] = useState<any>(inicial);
+  const feito = (r: any, msg: string) => { setA(r); ['artes', 'contrato', 'inicio'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); avisar(msg); };
   const enviar = async (f?: File) => {
     if (!f) return;
-    try { const r = await api.enviar(`/artes/${a.id}/arquivo`, { arquivo: f }); setId(r.arquivoId); qc.invalidateQueries({ queryKey: ['artes'] }); avisar('Arte anexada.'); }
-    catch (x) { avisar((x as Error).message, true); }
+    try { feito(await api.enviar(`/artes/${a.id}/arquivo`, { arquivo: f }), 'Arte enviada. O cliente já pode aprovar no portal.'); } catch (x) { avisar((x as Error).message, true); }
+  };
+  const responder = async (aprovar: boolean, comentario: string) => {
+    try { feito(await api.post(`/artes/${a.id}/responder`, { aprovar, comentario }), aprovar ? 'Arte aprovada.' : 'Pedido de ajuste enviado ao cliente.'); } catch (x) { avisar((x as Error).message, true); }
   };
   return (
-    <div className="pilha g-100">
+    <div className="pilha g-150">
       <div className="linha entre"><span className="h-card">Arte</span><Link to={`/contratos/${a.contratoId}`} className="xs">Abrir contrato</Link></div>
-      {id ? <a className="foto" href={urlArquivo(id)} target="_blank" rel="noreferrer" style={{ aspectRatio: '3 / 1' }}><img src={urlArquivo(id)} alt="Arte da campanha" /></a> : <p className="xs t2">Nenhuma arte anexada.</p>}
-      {edita('artes') && <label className="btn btn-sec btn-sm" style={{ alignSelf: 'flex-start' }}><Icone n="upload" />{id ? 'Trocar arte' : 'Anexar arte (JPG ou PNG)'}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => enviar(e.target.files?.[0])} /></label>}
+      {a.arquivoId ? <VerArte id={a.arquivoId} mime={a.arquivoMime} nome={a.nomeArquivo} /> : <p className="xs t2">Nenhuma arte ainda. O cliente também pode enviar pelo portal.</p>}
+      {a.ajuste && <div className="aviso-linha warn"><Icone n="alerta" /><div><b>{a.aguarda === 'cliente' ? 'Ajuste pedido ao cliente' : 'O cliente pediu ajuste'}:</b> {a.ajuste}</div></div>}
+      {a.status === 'aprovacao' && a.aguarda === 'cliente' && <p className="xs t2">Esperando o cliente aprovar no portal.</p>}
+      {a.aprovadaPor && <p className="xs ok-t">Aprovada por {a.aprovadaPor} em {new Date(a.aprovadaEm).toLocaleDateString('pt-BR')}.</p>}
+      {edita('artes') && a.status === 'aprovacao' && a.arquivoId && a.aguarda !== 'cliente' && <ResponderArte responder={responder} />}
+      {edita('artes') && <label className="btn btn-sec btn-sm" style={{ alignSelf: 'flex-start' }}><Icone n="upload" />{a.arquivoId ? 'Enviar nova versão' : 'Enviar arte (imagem, PDF ou vídeo)'}<input type="file" accept={ACEITA_ARTE} hidden onChange={(e) => { enviar(e.target.files?.[0]); e.target.value = ''; }} /></label>}
+      {a.versoes?.length > 1 && (
+        <details><summary className="xs" style={{ cursor: 'pointer' }}>{a.versoes.length} versões</summary>
+          <ul className="pilha g-050 xs" style={{ marginTop: 8 }}>{a.versoes.map((v: any) => <li key={v.id}><a href={urlArquivo(v.arquivoId)} target="_blank" rel="noreferrer">{v.nome}</a> <span className="t2">· {v.enviadoPor || (v.origem === 'cliente' ? 'cliente' : 'equipe')}, {new Date(v.criadoEm).toLocaleDateString('pt-BR')}</span></li>)}</ul>
+        </details>
+      )}
     </div>
   );
 }

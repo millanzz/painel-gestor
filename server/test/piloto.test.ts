@@ -432,11 +432,12 @@ describe('assinatura', () => {
     assert.equal((await x.post('/api/clientes', { nome: 'C' })).s, 402, 'passou da tolerância');
   });
   test('Asaas: assina, recebe o aviso de pagamento e libera; aviso sem token é ignorado', async () => {
+    const pay = `pay_${Date.now()}`, sub = `sub_${Date.now()}`; // o banco de teste guarda as rodadas anteriores
     const chamadas: string[] = [];
     const falso = http.createServer((rq, rs) => { let b = ''; rq.on('data', (d) => (b += d)); rq.on('end', () => {
       chamadas.push(`${rq.method} ${rq.url}`); rs.setHeader('content-type', 'application/json');
       if (rq.headers.access_token !== 'chave') { rs.statusCode = 401; return rs.end('{}'); }
-      rs.end(JSON.stringify(rq.url === '/customers' ? { id: 'cus_1' } : rq.url!.endsWith('/payments') ? { data: [{ id: 'pay_1', status: 'PENDING', value: 449, dueDate: addDays(today(), 1), invoiceUrl: 'https://asaas.exemplo/i/1' }] } : { id: 'sub_1' }));
+      rs.end(JSON.stringify(rq.url === '/customers' ? { id: 'cus_1' } : rq.url!.endsWith('/payments') ? { data: [{ id: pay, status: 'PENDING', value: 449, dueDate: addDays(today(), 1), invoiceUrl: 'https://asaas.exemplo/i/1' }] } : { id: sub }));
     }); }).listen(0);
     env.asaasKey = 'chave'; env.asaasUrl = `http://127.0.0.1:${(falso.address() as AddressInfo).port}`; env.asaasWebhookToken = process.env.ASAAS_WEBHOOK_TOKEN!;
     try {
@@ -445,8 +446,8 @@ describe('assinatura', () => {
       ok(await x.patch('/api/empresa/config', { empresa: { razao: 'Com Asaas', cnpj: '11.222.333/0001-81', cidade: '', uf: 'SP', email: 'a@a.com', telefone: '' } }));
       const r = ok(await x.post('/api/empresa/plano', { id: 'pro' }));
       assert.equal(r.fatura.link, 'https://asaas.exemplo/i/1');
-      assert.deepEqual(chamadas, ['POST /customers', 'POST /subscriptions', 'GET /subscriptions/sub_1/payments']);
-      const aviso = (h: any) => new C().r('POST', '/api/webhooks/asaas', { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_1', subscription: 'sub_1', value: 449, dueDate: addDays(today(), 1) } }, undefined, h);
+      assert.deepEqual(chamadas, ['POST /customers', 'POST /subscriptions', `GET /subscriptions/${sub}/payments`]);
+      const aviso = (h: any) => new C().r('POST', '/api/webhooks/asaas', { event: 'PAYMENT_RECEIVED', payment: { id: pay, subscription: sub, value: 449, dueDate: addDays(today(), 1) } }, undefined, h);
       assert.equal((await aviso({})).s, 401);
       assert.equal((await x.post('/api/clientes', { nome: 'A' })).s, 402);
       ok(await aviso({ 'asaas-access-token': env.asaasWebhookToken })); ok(await aviso({ 'asaas-access-token': env.asaasWebhookToken }));

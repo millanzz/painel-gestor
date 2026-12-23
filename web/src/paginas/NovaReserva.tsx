@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { addDays, criarCalendario, dm, fdate, money, pad2, periodoTxt, TIPO_LBL, today, volumePct } from '@shared';
+import { addDays, addMonths, criarCalendario, dm, fdate, money, pad2, periodoTxt, TIPO_LBL, today, volumePct } from '@shared';
 import { api } from '../api';
 import { useSessao } from '../sessao';
 import { Campo, ErroCaixa, Gaveta, useAvisos } from '../ui/base';
@@ -29,6 +29,8 @@ export default function NovaReserva({ faces: iniciais, fechar, contratoId, inici
   const [ini, setIni] = useState(() => C.biIni(opcoesBI[0].ano, opcoesBI[0].bi));
   const [livreIni, setLivreIni] = useState(addDays(today(), 7));
   const [livreFim, setLivreFim] = useState(addDays(today(), 20));
+  const [meses, setMeses] = useState(1);
+  const [mesIni, setMesIni] = useState(() => { const d = today(); return d.endsWith('-01') ? d : addMonths(`${d.slice(0, 7)}-01`, 1); });
   const [cotas, setCotas] = useState(1);
   const [destino, setDestino] = useState<'novo' | 'existente'>(contratoId ? 'existente' : 'novo');
   const [kId, setKId] = useState(contratoId || '');
@@ -41,10 +43,11 @@ export default function NovaReserva({ faces: iniciais, fechar, contratoId, inici
 
   const periodo = useMemo(() => {
     if (dur === 0) return { ini: livreIni, fim: livreFim };
+    if (dur === -1) return { ini: mesIni, fim: addDays(addMonths(mesIni, meses), -1) };
     const b = C.biOf(ini);
     const f = C.biAdd(b, dur - 1);
     return { ini, fim: C.biFim(f.ano, f.bi) };
-  }, [dur, ini, livreIni, livreFim, C]);
+  }, [dur, ini, livreIni, livreFim, mesIni, meses, C]);
 
   const disp = useQuery({
     queryKey: ['disponibilidade', sel, periodo.ini, periodo.fim, cotas],
@@ -59,6 +62,11 @@ export default function NovaReserva({ faces: iniciais, fechar, contratoId, inici
 
   useEffect(() => { if (destino === 'existente' && kId) { const k = contratos.data?.find((x) => x.id === kId); if (k) setCampanha(k.campanha); } }, [kId, destino, contratos.data]);
 
+  // Só faces mensais escolhidas: já sugere a duração em meses.
+  const [mexeu, setMexeu] = useState(false);
+  const soMensal = sel.length > 0 && sel.every((id) => paineis.data?.find((p) => p.id === id)?.precoModo === 'mensal');
+  useEffect(() => { if (soMensal && !mexeu) setDur(-1); }, [soMensal, mexeu]);
+
   const disponiveis = (paineis.data || []).filter((p) => p.status === 'ativo' && !sel.includes(p.id));
   const agencias = (clientes.data || []).filter((c) => c.tipo === 'agencia');
   const anunciantes = (clientes.data || []).filter((c) => c.tipo === 'anunciante');
@@ -71,7 +79,7 @@ export default function NovaReserva({ faces: iniciais, fechar, contratoId, inici
         ...(destino === 'existente' ? { contratoId: kId } : { novo: { clienteId: cliId, agenciaId: agId || null, campanha } }),
       });
       ['agenda', 'inicio', 'contratos', 'reservas', 'contrato'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      avisar(`${r.criadas.length} face(s) em opção${r.fila.length ? ` · ${r.fila.length} na fila` : ''}${r.ignoradas.length ? ` · ${r.ignoradas.length} ocupada(s) ficaram de fora` : ''}.`);
+      avisar(`${r.criadas.length} face(s) em opção${r.fila.length ? ` · ${r.fila.length} na fila` : ''}${r.ignoradas.length ? ` · ${r.ignoradas.length} ocupada(s) ficaram de fora` : ''}.${r.valor != null ? ` Novo valor: ${money(r.valor)}.` : ''}`);
       fechar();
       if (!contratoId) nav(`/contratos/${r.contratoId}`);
     } catch (x) { setErro(x); } finally { setEnviando(false); }
@@ -100,7 +108,7 @@ export default function NovaReserva({ faces: iniciais, fechar, contratoId, inici
           <span className="mono" style={{ fontSize: 20, lineHeight: '28px', fontWeight: 500 }}>{money(total)}</span>
         </div>
         <div className="sm" style={{ color: 'var(--c-brand-h)', background: 'var(--c-brand-s)', borderRadius: 6, padding: '8px 12px' }}>
-          {vol ? `Desconto por volume de ${vol}% sugerido na proposta.` : cfg.volume?.length ? `Com ${Math.min(...cfg.volume.map((v) => v.min))} faces ou mais, o cliente ganha desconto por volume.` : `A opção segura as faces por ${cfg.opcaoDias} dias.`}
+          {vol ? `Desconto por volume de ${vol}% sugerido na proposta.` : cfg.volume?.length ? `Com ${Math.min(...cfg.volume.map((v) => v.min))} faces ou mais, o cliente ganha desconto por volume.` : `A proposta segura as faces por ${cfg.opcaoDias} dias.`}
         </div>
         <ErroCaixa erro={erro} />
         <div className="linha g-100" style={{ justifyContent: 'flex-end' }}>
@@ -127,9 +135,9 @@ export default function NovaReserva({ faces: iniciais, fechar, contratoId, inici
 
       <fieldset className="pilha g-100" style={{ border: 0, margin: 0, padding: 0 }}>
         <legend className="h-card" style={{ padding: 0, marginBottom: 8 }}>Duração</legend>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
-          {[[1, '1 BI', '14 dias'], [2, '2 BIs', 'mais pedido'], [4, '4 BIs', '56 dias'], [0, 'Outro', 'datas livres']].map(([n, t, s]) => (
-            <button key={n} type="button" className="opcao" aria-pressed={dur === n} onClick={() => setDur(n as number)}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: 8 }}>
+          {[[1, '1 BI', '14 dias'], [2, '2 BIs', 'mais pedido'], [4, '4 BIs', '56 dias'], [-1, 'Meses', 'mês cheio'], [0, 'Outro', 'datas livres']].map(([n, t, s]) => (
+            <button key={n} type="button" className="opcao" aria-pressed={dur === n} onClick={() => { setMexeu(true); setDur(n as number); }}>
               <span className="xs" style={{ fontWeight: 500 }}>{t}</span><span className="sm" style={{ opacity: .75 }}>{s}</span>
             </button>
           ))}
@@ -156,6 +164,11 @@ export default function NovaReserva({ faces: iniciais, fechar, contratoId, inici
           </div>
           {cfg.sazonal?.length ? <p className="sm t2">Alta = {cfg.sazonal.map((s) => `${s.nome} (+${s.pct}%)`).join(', ')}.</p> : null}
         </fieldset>
+      ) : dur === -1 ? (
+        <div className="form">
+          <Campo rotulo="Início"><input type="date" className="entrada" value={mesIni} onChange={(e) => e.target.value && setMesIni(e.target.value)} /></Campo>
+          <Campo rotulo="Quantos meses" ajuda={`Até ${fdate(periodo.fim)}`}><input type="number" min={1} max={36} className="entrada" value={meses} onChange={(e) => setMeses(Math.min(36, Math.max(1, Number(e.target.value) || 1)))} /></Campo>
+        </div>
       ) : (
         <div className="form">
           <Campo rotulo="Início"><input type="date" className="entrada" value={livreIni} onChange={(e) => setLivreIni(e.target.value)} /></Campo>

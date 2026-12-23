@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { mesclarConfig, podeEditar, podeVer, type Area, type ConfigEmpresa, type Recurso, type Sessao } from '@shared';
 import { api, ErroApi } from './api';
@@ -14,6 +14,15 @@ interface Ctx {
   edita: (r: Recurso) => boolean;
   sair: () => Promise<void>;
   trocarEmpresa: (id: string) => Promise<void>;
+}
+
+/**
+ * Troca a sessão e esquece os dados da anterior. Não usa qc.clear(): ele
+ * desligaria a consulta da sessão que está em uso e a tela não mudaria.
+ */
+export function trocarSessao(qc: QueryClient, s: Sessao | null) {
+  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'sessao' });
+  qc.setQueryData(['sessao'], s);
 }
 
 const SessaoCtx = createContext<Ctx>(null as any);
@@ -49,8 +58,8 @@ export function SessaoProvider({ children }: { children: ReactNode }) {
     recarregar,
     vê: (a) => podeVer(sessao?.perfil, a),
     edita: (r) => podeEditar(sessao?.perfil, r),
-    sair: async () => { await api.post('/auth/sair'); qc.clear(); qc.setQueryData(['sessao'], null); },
-    trocarEmpresa: async (id) => { const n = await api.post<Sessao>('/auth/empresa', { empresaId: id }); qc.clear(); qc.setQueryData(['sessao'], n); },
+    sair: async () => { await api.post('/auth/sair'); navigator.serviceWorker?.controller?.postMessage('sair'); trocarSessao(qc, null); },
+    trocarEmpresa: async (id) => { const n = await api.post<Sessao>('/auth/empresa', { empresaId: id }); navigator.serviceWorker?.controller?.postMessage('sair'); trocarSessao(qc, n); },
   };
   return <SessaoCtx.Provider value={valor}>{children}</SessaoCtx.Provider>;
 }

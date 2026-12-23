@@ -60,8 +60,10 @@ export function GradeCampos({ campos, valores, mudar }: { campos: DefCampo[]; va
  * registro e atualiza as listas indicadas.
  */
 export function FormGaveta({
-  titulo, rota, registro, campos, fechar, invalidar = [], padrao = {}, extra, aoSalvar, podeExcluir, somenteLeitura, aoMudar,
+  titulo, rota, registro, campos, fechar, invalidar = [], padrao = {}, extra, aoSalvar, podeExcluir, somenteLeitura, aoMudar, fixos = [],
 }: {
+  /** Campos de "padrao" enviados na criação sem aparecer na tela. */
+  fixos?: string[];
   titulo: string; rota: string; registro?: Record<string, any> | null; campos: DefCampo[]; fechar: () => void;
   invalidar?: string[]; padrao?: Record<string, any>; aoSalvar?: (r: any) => void; podeExcluir?: boolean; somenteLeitura?: boolean;
   /** Conteúdo extra; como função, recebe os valores atuais e como mudá-los. */
@@ -84,6 +86,7 @@ export function FormGaveta({
     setSalvando(true); setErro(null);
     try {
       const corpo: Record<string, any> = {};
+      if (!registro?.id) for (const k of fixos) corpo[k] = v[k];
       for (const c of campos) if (c.tipo !== 'secao' && (!c.se || c.se(v))) corpo[c.k] = v[c.k];
       const r = registro?.id ? await api.patch(`${rota}/${registro.id}`, corpo) : await api.post(rota, corpo);
       atualizar();

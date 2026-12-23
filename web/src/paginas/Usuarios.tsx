@@ -45,13 +45,13 @@ export default function Usuarios() {
                   <tr key={m.id} className="clicavel" onClick={() => setForm(m)} style={{ opacity: m.ativo ? 1 : 0.55 }}>
                     <td><span style={{ fontWeight: 500 }}>{m.nome}</span><div className="sm t3">{m.emailConta || m.email}</div></td>
                     <td>{PERFIS[m.perfil as keyof typeof PERFIS].nome}{m.clienteNome && <div className="sm t3">{m.clienteNome}</div>}</td>
-                    <td>{!m.ativo ? <Badge tom="neu">Desativado</Badge> : m.usuarioId ? <Badge tom="ok">Ativo</Badge> : <Badge tom="warn">Convite pendente</Badge>}</td>
+                    <td>{!m.ativo ? <Badge tom="neu">Desativado</Badge> : m.usuarioId ? <Badge tom="ok">Ativo</Badge> : m.convite && new Date(m.conviteExpira) > new Date() ? <Badge tom="warn">Convite até {new Date(m.conviteExpira).toLocaleDateString('pt-BR').slice(0, 5)}</Badge> : <Badge tom="bad">Convite vencido</Badge>}</td>
                     <td className="dir" onClick={(e) => e.stopPropagation()}>
-                      {!m.usuarioId && m.convite && <div className="linha g-100" style={{ justifyContent: 'flex-end' }}>
+                      {!m.usuarioId && m.convite && new Date(m.conviteExpira) > new Date() && <div className="linha g-100" style={{ justifyContent: 'flex-end' }}>
                         <span className="mono esconde-movel">{m.convite}</span>
                         <button className="btn btn-sec btn-sm" onClick={() => { navigator.clipboard?.writeText(link(m.convite)); avisar('Link do convite copiado.'); }}><Icone n="copiar" />Copiar link</button>
                       </div>}
-                      {!m.usuarioId && !m.convite && <button className="btn btn-sec btn-sm" onClick={() => novoCodigo(m)}>Gerar convite</button>}
+                      {!m.usuarioId && !(m.convite && new Date(m.conviteExpira) > new Date()) && <button className="btn btn-sec btn-sm" onClick={() => novoCodigo(m)}>Gerar convite</button>}
                     </td>
                   </tr>
                 ))}</tbody>
@@ -70,7 +70,7 @@ export default function Usuarios() {
             { k: 'clienteId', rotulo: 'Cliente que acompanha', tipo: 'select', se: (v) => v.perfil === 'cliente', opcoes: (clientes.data || []).map((c) => [c.id, c.nome]) },
             { k: 'ativo', rotulo: 'Acesso ativo', tipo: 'bool', se: () => !!form.id },
           ]}
-          extra={!form.id && <p className="sm t2">Geramos um código de convite. A pessoa cria a própria senha ao entrar pelo link.</p>} />
+          extra={!form.id && <p className="sm t2">Geramos um código de convite. A pessoa cria a própria senha ao entrar pelo link, que vale por 7 dias.</p>} />
       )}
     </>
   );

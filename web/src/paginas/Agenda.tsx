@@ -150,7 +150,7 @@ export default function Agenda() {
                           <button key={r.id} className={`bloco ${r.status} ${vencendo ? 'vencendo' : ''}`} style={{ gridColumn: posicao(r) }}
                             onClick={() => setAberta({ ...r, face: f })} aria-label={`${r.campanha}, ${RESERVA_ST[r.status][0]}, ${fdate(r.ini)} a ${fdate(r.fim)}`}>
                             <span>{r.campanha}</span>
-                            <span className="s">{r.status === 'reservado' ? `opção até ${fdate(r.validade).slice(0, 5)}` : r.clienteNome}</span>
+                            <span className="s">{r.status === 'reservado' ? (r.validade ? `opção até ${fdate(r.validade).slice(0, 5)}` : 'aguardando PI') : r.clienteNome}</span>
                           </button>
                         );
                       })}

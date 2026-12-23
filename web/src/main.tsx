@@ -32,6 +32,7 @@ const Relatorios = lazy(() => import('./paginas/Relatorios'));
 const Usuarios = lazy(() => import('./paginas/Usuarios'));
 const Config = lazy(() => import('./paginas/Config'));
 const Auditoria = lazy(() => import('./paginas/Auditoria'));
+const Proposta = lazy(() => import('./paginas/Proposta'));
 const Portal = lazy(() => import('./paginas/Portal'));
 
 const qc = new QueryClient({
@@ -52,6 +53,8 @@ function Rotas() {
   if (loc.pathname === '/termos') return <Termos />;
   if (loc.pathname === '/privacidade') return <Privacidade />;
   if (loc.pathname === '/redefinir') return <Redefinir />;
+  const prop = /^\/proposta\/([\w-]+)\/?$/.exec(loc.pathname);
+  if (prop) return <Suspense fallback={<Carregando />}><Proposta token={prop[1]} /></Suspense>;
   if (carregando) return <Carregando />;
   if (!sessao || !sessao.empresaId) {
     if (loc.pathname !== '/entrar') return <Navigate to={`/entrar${loc.search || ''}`} replace />;
@@ -91,6 +94,7 @@ function Rotas() {
 }
 
 iniciarMonitoramento();
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

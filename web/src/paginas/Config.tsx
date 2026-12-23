@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { criarCalendario, fdate, money, PLANOS, type ConfigEmpresa } from '@shared';
+import { criarCalendario, decodificarTexto, fdate, money, PLANOS, type ConfigEmpresa } from '@shared';
 import { api } from '../api';
 import { useSessao } from '../sessao';
 import { abrirArquivo, Abas, Badge, Cabecalho, Campo, ErroCaixa, useAvisos } from '../ui/base';
@@ -53,7 +53,7 @@ export default function Config() {
         {aba === 'comercial' && (
           <section className="pilha g-300">
             <div className="form">
-              <Campo rotulo="Dias que a opção segura a face">{inp(cfg.opcaoDias, (v) => set('opcaoDias', Number(v)), 'number')}</Campo>
+              <Campo rotulo="Validade da proposta (dias)" ajuda="A proposta segura as faces por este mesmo prazo.">{inp(cfg.opcaoDias, (v) => set('opcaoDias', Number(v)), 'number')}</Campo>
               <Campo rotulo="Prazo da arte (dias antes da colagem)">{inp(cfg.artePrazoDias, (v) => set('artePrazoDias', Number(v)), 'number')}</Campo>
               <Campo rotulo="Multa por cancelamento (% do saldo)">{inp(cfg.multaPct, (v) => set('multaPct', Number(v)), 'number')}</Campo>
               <Campo rotulo="Comissão do vendedor (% da parcela recebida)">{inp(cfg.comissaoVendedor, (v) => set('comissaoVendedor', Number(v)), 'number')}</Campo>
@@ -141,10 +141,20 @@ function Plano() {
   const { empresa, recarregar } = useSessao();
   const { avisar, confirmar } = useAvisos();
   const p = empresa!.plano;
+  const { sessao } = useSessao();
+  const qc = useQueryClient();
   const [erro, setErro] = useState<unknown>(null);
+  const fat = useQuery({ queryKey: ['faturas'], queryFn: () => api.get('/empresa/faturas') });
+  const aberta = fat.data?.faturas.find((f: any) => f.status === 'aberta');
+  const feito = async (msg: string) => { await recarregar(); ['faturas', 'assinantes', 'inicio'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); avisar(msg); };
+  const simular = async () => { try { await api.post(`/empresa/faturas/${aberta.id}/simular`); await feito('Pagamento simulado. Assinatura em dia.'); } catch (x) { setErro(x); } };
+  const cancelar = async () => {
+    if (!(await confirmar({ titulo: 'Cancelar a assinatura?', texto: 'O acesso continua até o fim do período já pago. Depois, o sistema fica em modo leitura e seus dados são mantidos.', ok: 'Cancelar assinatura', perigo: true }))) return;
+    try { await api.post('/empresa/assinatura/cancelar'); await feito('Assinatura cancelada.'); } catch (x) { setErro(x); }
+  };
   const escolher = async (id: string) => {
-    if (!(await confirmar({ titulo: `Mudar para o plano ${PLANOS[id].nome}?`, texto: `${money(PLANOS[id].preco)} por mês.`, ok: 'Confirmar' }))) return;
-    try { await api.post('/empresa/plano', { id }); await recarregar(); avisar('Plano atualizado.'); } catch (x) { setErro(x); }
+    if (!(await confirmar({ titulo: `Mudar para o plano ${PLANOS[id].nome}?`, texto: `${money(PLANOS[id].preco)} por mês. ${p.situacao === 'vencido' ? 'O acesso volta assim que a primeira fatura for paga.' : 'Você só paga no fim do período atual.'}`, ok: 'Confirmar' }))) return;
+    try { await api.post('/empresa/plano', { id }); await feito('Plano escolhido. A fatura está logo abaixo.'); } catch (x) { setErro(x); }
   };
   return (
     <section className="pilha g-300">
@@ -160,25 +170,66 @@ function Plano() {
             <span className="num">{money(x.preco).replace(/,00$/, '')}<span className="xs t2">/mês</span></span>
             <span className="xs t2">{x.paineis >= 1000 ? 'Faces ilimitadas' : `Até ${x.paineis} faces`} · {x.usuarios >= 1000 ? 'usuários ilimitados' : `${x.usuarios} usuários`}</span>
             <span className="xs t2">Portal do anunciante ilimitado</span>
-            {id !== p.id || p.situacao !== 'ativo' ? <button className="btn btn-sec" style={{ marginTop: 8 }} onClick={() => escolher(id)}>Escolher</button> : null}
+            {id !== p.id || !aberta && p.situacao !== 'ativo' ? <button className="btn btn-sec" style={{ marginTop: 8 }} onClick={() => escolher(id)}>Escolher</button> : null}
           </div>
         ))}
       </div>
+      {fat.data?.faturas.length > 0 && (
+        <div className="pilha g-150">
+          <div className="linha entre"><span className="h-sec">Faturas</span>{(aberta || p.assinaturaId) && <button className="btn btn-txt btn-sm" onClick={cancelar}>Cancelar assinatura</button>}</div>
+          <div className="card tabela-wrap"><table className="tabela">
+            <thead><tr><th>Vencimento</th><th>Plano</th><th className="dir">Valor</th><th>Situação</th><th /></tr></thead>
+            <tbody>{fat.data.faturas.map((f: any) => (
+              <tr key={f.id}><td>{fdate(f.vencimento)}</td><td>{PLANOS[f.plano]?.nome}</td><td className="dir mono">{money(f.valor)}</td>
+                <td><Badge tom={f.status === 'paga' ? 'ok' : f.status === 'aberta' ? 'warn' : 'neu'}>{({ aberta: 'Em aberto', paga: 'Paga', cancelada: 'Cancelada', estornada: 'Estornada' } as any)[f.status]}</Badge></td>
+                <td className="dir">{f.status === 'aberta' && (f.link ? <a className="btn btn-pri btn-sm" href={f.link} target="_blank" rel="noreferrer">Pagar</a> : fat.data.modo === 'simulado' ? <button className="btn btn-sec btn-sm" onClick={simular}>Simular pagamento</button> : <span className="xs t2">Fale com o suporte para pagar</span>)}</td></tr>
+            ))}</tbody>
+          </table></div>
+        </div>
+      )}
+      {sessao?.dono && <Assinantes />}
     </section>
   );
 }
 
+/** Só para quem administra o Painel Gestor: situação de todas as empresas. */
+function Assinantes() {
+  const qc = useQueryClient();
+  const { avisar, confirmar } = useAvisos();
+  const q = useQuery({ queryKey: ['assinantes'], queryFn: () => api.get<any[]>('/assinantes') });
+  const pagar = async (e: any) => {
+    if (!(await confirmar({ titulo: `Dar baixa na fatura de ${e.nome}?`, texto: `${money(e.fatura.valor)}, vencimento ${fdate(e.fatura.vencimento)}. O acesso é renovado por um mês.`, ok: 'Dar baixa' }))) return;
+    try { await api.post(`/assinantes/faturas/${e.fatura.id}/pagar`); qc.invalidateQueries({ queryKey: ['assinantes'] }); avisar('Pagamento registrado.'); } catch (x) { avisar((x as Error).message, true); }
+  };
+  return (
+    <div className="pilha g-150"><span className="h-sec">Empresas assinantes</span>
+      <div className="card tabela-wrap"><table className="tabela">
+        <thead><tr><th>Empresa</th><th>Plano</th><th>Situação</th><th>Fatura aberta</th></tr></thead>
+        <tbody>{(q.data || []).map((e) => (
+          <tr key={e.id}><td>{e.nome}<div className="sm t3">{e.faces} faces</div></td><td>{PLANOS[e.plano]?.nome}</td>
+            <td><Badge tom={e.situacao === 'ativo' ? 'ok' : e.situacao === 'trial' ? 'info' : 'bad'}>{e.situacao === 'ativo' ? 'Em dia' : e.situacao === 'trial' ? 'Teste' : 'Vencida'}</Badge><div className="sm t3">até {fdate(e.ate)}</div></td>
+            <td>{e.fatura ? <button className="btn btn-sec btn-sm" onClick={() => pagar(e)}>Dar baixa em {money(e.fatura.valor)}</button> : '—'}</td></tr>
+        ))}</tbody>
+      </table></div></div>
+  );
+}
+
+const IMPORTACOES = {
+  paineis: ['Faces e pontos', 'Código;Estrutura;Endereço;Bairro;Cidade;UF;Latitude;Longitude;Tipo;Largura;Altura;Iluminado;Preço BI;Preço mês\nP-010;E-010;Av. Brasil, 100;Centro;Santo André;SP;-23,66;-46,53;outdoor;9;3;sim;1.800,00;\nP-011;E-011;Av. Portugal, 50;Centro;Santo André;SP;-23,65;-46,53;front-light;9;3;sim;;2.900,00'],
+  clientes: ['Clientes', 'Nome;Tipo;CNPJ;Contato;Telefone;E-mail;Cidade;Comissão\nPadaria Central;anunciante;12.345.678/0001-00;Maria;(11) 99999-0000;maria@padaria.com;Santo André;'],
+  contratos: ['Contratos em andamento', 'Contrato;Cliente;Agência;Campanha;Face;Início;Fim;Situação;Valor;PI\nCT-001;Padaria Central;;Aniversário;P-010;04/01/2027;31/01/2027;confirmado;3.200,00;\nCT-001;Padaria Central;;Aniversário;P-011;04/01/2027;31/01/2027;confirmado;2.700,00;'],
+  parcelas: ['Parcelas', 'Contrato;Descrição;Vencimento;Valor;Pago em;Nota\nCT-001;parcela 1/2;10/01/2027;2.950,00;10/01/2027;1021\nCT-001;parcela 2/2;10/02/2027;2.950,00;;'],
+} as Record<string, [string, string]>;
+
 function Importar() {
   const qc = useQueryClient();
   const { avisar } = useAvisos();
-  const [tipo, setTipo] = useState<'paineis' | 'clientes'>('paineis');
+  const [tipo, setTipo] = useState('paineis');
   const [texto, setTexto] = useState('');
   const [previa, setPrevia] = useState<any>(null);
   const [erro, setErro] = useState<unknown>(null);
-  const modelo = tipo === 'paineis'
-    ? 'Código;Estrutura;Endereço;Bairro;Cidade;UF;Latitude;Longitude;Tipo;Largura;Altura;Iluminado;Preço\nP-010;E-010;Av. Brasil, 100;Centro;Santo André;SP;-23.66;-46.53;outdoor;9;3;sim;1.800,00'
-    : 'Nome;Tipo;CNPJ;Contato;Telefone;E-mail;Cidade;Comissão\nPadaria Central;anunciante;12.345.678/0001-00;Maria;(11) 99999-0000;maria@padaria.com;Santo André;';
-  const ler = async (f?: File) => { if (f) setTexto(await f.text()); };
+  const modelo = IMPORTACOES[tipo][1];
+  const ler = async (f?: File) => { if (f) { setTexto(decodificarTexto(await f.arrayBuffer())); setPrevia(null); } };
   const simular = async () => { setErro(null); try { setPrevia(await api.post(`/importacao/${tipo}?simular=1`, { texto })); } catch (x) { setErro(x); } };
   const importar = async () => {
     try { const r = await api.post(`/importacao/${tipo}`, { texto }); avisar(`${r.importados} registro(s) importado(s)${r.ignorados ? `, ${r.ignorados} com erro ignorado(s)` : ''}.`); setPrevia(null); setTexto(''); qc.invalidateQueries(); } catch (x) { setErro(x); }
@@ -186,15 +237,16 @@ function Importar() {
   return (
     <section className="pilha g-300">
       <div className="seg" role="group" aria-label="O que importar">
-        <button aria-pressed={tipo === 'paineis'} onClick={() => { setTipo('paineis'); setPrevia(null); }}>Faces e pontos</button>
-        <button aria-pressed={tipo === 'clientes'} onClick={() => { setTipo('clientes'); setPrevia(null); }}>Clientes</button>
+        {Object.entries(IMPORTACOES).map(([k, [l]]) => <button key={k} aria-pressed={tipo === k} onClick={() => { setTipo(k); setPrevia(null); setErro(null); }}>{l}</button>)}
       </div>
       <p className="xs t2">Planilha em CSV (separada por ponto e vírgula ou vírgula). A primeira linha é o cabeçalho; os nomes das colunas são reconhecidos automaticamente.</p>
+      {tipo === 'contratos' && <p className="xs t2">Cada linha é uma face, já com o valor dela. Linhas com o mesmo contrato são agrupadas. Importe as faces antes. Clientes que não existem são criados. O que já está no ar não volta para o roteiro de colagem.</p>}
+      {tipo === 'parcelas' && <p className="xs t2">Importe os contratos antes. Parcelas pagas entram como histórico, sem gerar comissão.</p>}
       <div className="linha wrap g-100">
-        <label className="btn btn-sec"><Icone n="upload" />Escolher arquivo CSV<input type="file" accept=".csv,.txt" hidden onChange={(e) => ler(e.target.files?.[0])} /></label>
-        <button className="btn btn-txt" onClick={() => setTexto(modelo)}>Usar modelo de exemplo</button>
+        <label className="btn btn-sec"><Icone n="upload" />Escolher arquivo CSV<input type="file" accept=".csv,.txt" hidden onChange={(e) => { ler(e.target.files?.[0]); e.target.value = ''; }} /></label>
+        <button className="btn btn-txt" onClick={() => { setTexto(modelo); setPrevia(null); }}>Usar modelo de exemplo</button>
       </div>
-      <textarea className="entrada mono" style={{ minHeight: 140, fontSize: 12 }} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Ou cole o conteúdo da planilha aqui" />
+      <textarea className="entrada mono" style={{ minHeight: 140, fontSize: 12 }} value={texto} onChange={(e) => { setTexto(e.target.value); setPrevia(null); }} placeholder="Ou cole o conteúdo da planilha aqui" />
       <ErroCaixa erro={erro} />
       <div className="linha g-100"><button className="btn btn-sec" disabled={!texto} onClick={simular}>Conferir</button>{previa && <button className="btn btn-pri" onClick={importar}>Importar {previa.linhas.filter((l: any) => !l.erro).length}</button>}</div>
       {previa && (
@@ -202,7 +254,7 @@ function Importar() {
           <table className="tabela">
             <thead><tr><th>Linha</th>{previa.colunas.slice(0, 5).map((c: string) => <th key={c}>{c}</th>)}<th>Situação</th></tr></thead>
             <tbody>{previa.linhas.map((l: any) => (
-              <tr key={l.linha}><td className="mono">{l.linha}</td>{previa.colunas.slice(0, 5).map((c: string) => <td key={c} className="xs">{String(l.dados[c] ?? '')}</td>)}<td>{l.erro ? <Badge tom="bad">{l.erro}</Badge> : <Badge tom="ok">OK</Badge>}</td></tr>
+              <tr key={l.linha}><td className="mono">{l.linha}</td>{previa.colunas.slice(0, 5).map((c: string) => <td key={c} className="xs">{String(l.dados[c] ?? '')}</td>)}<td>{l.erro ? <Badge tom="bad">{l.erro}</Badge> : <><Badge tom="ok">OK</Badge>{l.aviso && <div className="sm t2">{l.aviso}</div>}</>}</td></tr>
             ))}</tbody>
           </table>
         </div>
@@ -220,8 +272,9 @@ function Conta() {
     <section className="pilha g-400">
       <div className="pilha g-150">
         <span className="h-sec">Cópia de segurança</span>
-        <p className="xs t2">Baixe todos os dados da empresa em um arquivo JSON: faces, clientes, contratos, reservas, financeiro, campo e auditoria.</p>
+        <p className="xs t2">Baixe todos os dados da empresa num arquivo só: faces, clientes, contratos, financeiro, campo, auditoria, fotos e artes. Guarde fora do sistema, uma vez por semana.</p>
         <button className="btn btn-sec" style={{ alignSelf: 'flex-start' }} onClick={() => abrirArquivo('/empresa/backup')}><Icone n="download" />Baixar backup</button>
+        <Restaurar />
       </div>
       <div className="pilha g-150">
         <span className="h-sec">Trocar minha senha</span>
@@ -345,4 +398,19 @@ function Integracoes() {
       </div>
     </section>
   );
+}
+
+/** Restaura um backup. Só funciona numa empresa vazia, para nunca sobrescrever dados. */
+function Restaurar() {
+  const qc = useQueryClient();
+  const { recarregar } = useSessao();
+  const { avisar, confirmar } = useAvisos();
+  const [indo, setIndo] = useState(false);
+  const ir = async (f?: File) => {
+    if (!f || !(await confirmar({ titulo: 'Restaurar este backup?', texto: 'Os dados do arquivo entram nesta empresa, que precisa estar vazia. Os usuários voltam sem acesso: gere novos convites depois.', ok: 'Restaurar' }))) return;
+    setIndo(true);
+    try { const r = await api.enviar('/empresa/restaurar', { arquivo: f }); await recarregar(); qc.invalidateQueries(); avisar(`Restaurado: ${r.paineis} faces, ${r.contratos} contratos e ${r.arquivos} arquivos.`); }
+    catch (x) { avisar((x as Error).message, true); } finally { setIndo(false); }
+  };
+  return <label className="btn btn-txt btn-sm" style={{ alignSelf: 'flex-start' }}><Icone n="restaurar" />{indo ? 'Restaurando…' : 'Restaurar um backup numa empresa vazia'}<input type="file" accept="application/json,.json" hidden disabled={indo} onChange={(e) => { ir(e.target.files?.[0]); e.target.value = ''; }} /></label>;
 }

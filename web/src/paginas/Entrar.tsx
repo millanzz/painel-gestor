@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { DIAS_TESTE, type Sessao } from '@shared';
 import { api } from '../api';
-import { useSessao } from '../sessao';
+import { trocarSessao, useSessao } from '../sessao';
 import { Campo, ErroCaixa, Seg } from '../ui/base';
 
 type Modo = 'entrar' | 'cadastro' | 'convite';
@@ -22,7 +22,7 @@ export default function Entrar() {
   const [esqueci, setEsqueci] = useState<'nao' | 'form' | 'enviado'>('nao');
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
 
-  const concluir = (s: Sessao) => { qc.clear(); qc.setQueryData(['sessao'], s); nav('/', { replace: true }); };
+  const concluir = (s: Sessao) => { trocarSessao(qc, s); nav('/', { replace: true }); };
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();

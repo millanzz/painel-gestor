@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Sessao } from '@shared';
+import { trocarSessao } from '../sessao';
 import { api } from '../api';
 import { Campo, ErroCaixa } from '../ui/base';
 
@@ -21,7 +22,7 @@ export default function Redefinir() {
     setEnviando(true); setErro(null);
     try {
       const s = await api.post<Sessao>('/auth/redefinir', { token, senha });
-      qc.clear(); qc.setQueryData(['sessao'], s); nav('/', { replace: true });
+      trocarSessao(qc, s); nav('/', { replace: true });
     } catch (x) { setErro(x); } finally { setEnviando(false); }
   };
   return (

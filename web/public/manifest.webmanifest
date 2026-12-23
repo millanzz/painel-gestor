@@ -1,0 +1,2 @@
+{ "name": "Painel Gestor", "short_name": "Painel Gestor", "lang": "pt-BR", "start_url": "/", "display": "standalone", "background_color": "#F3F4F6", "theme_color": "#F3F4F6",
+  "icons": [{ "src": "/icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

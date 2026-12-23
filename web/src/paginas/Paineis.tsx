@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { daysIncl, fdate, money, TIPO_LBL, TIPOS_PAINEL, today } from '@shared';
+import { daysIncl, fdate, money, precoFace, TIPO_LBL, TIPOS_PAINEL, today } from '@shared';
 import { api, urlArquivo } from '../api';
 import { useSessao } from '../sessao';
 import { Abas, Badge, Cabecalho, Campo, Carregando, Dialogo, ErroCaixa, useAvisos, Vazio } from '../ui/base';
@@ -64,7 +64,9 @@ export default function Paineis() {
     { k: 'sentido', rotulo: 'Sentido / visibilidade', largo: true },
     { k: 'largura', rotulo: 'Largura (m)', tipo: 'numero' },
     { k: 'altura', rotulo: 'Altura (m)', tipo: 'numero' },
-    { k: 'valorBi', rotulo: 'Preço por bissemana (R$)', tipo: 'dinheiro', obrig: true, desabilitado: !admin },
+    { k: 'precoModo', rotulo: 'Vendida por', tipo: 'select', obrig: true, opcoes: [['bissemana', 'Bissemana (14 dias)'], ['mensal', 'Mês']], desabilitado: !admin },
+    { k: 'valorBi', rotulo: 'Preço por bissemana (R$)', tipo: 'dinheiro', obrig: true, desabilitado: !admin, se: (v) => v.precoModo !== 'mensal' },
+    { k: 'valorMes', rotulo: 'Preço por mês (R$)', tipo: 'dinheiro', obrig: true, desabilitado: !admin, se: (v) => v.precoModo === 'mensal', ajuda: 'Dias quebrados são cobrados na proporção de 30.' },
     { k: 'status', rotulo: 'Situação', tipo: 'select', obrig: true, opcoes: [['ativo', 'À venda'], ['inativo', 'Fora de venda']] },
     { k: 'iluminado', rotulo: 'Iluminado', tipo: 'bool' },
     { k: 'slots', rotulo: 'Cotas no loop', tipo: 'numero', se: (v) => v.tipo === 'led' },
@@ -87,7 +89,7 @@ export default function Paineis() {
       <Cabecalho titulo="Painéis" sub={`${faces.data?.length ?? '…'} faces em ${estruturas.data?.length ?? '…'} pontos`} acoes={<>
         {admin && sel.size > 0 && <button className="btn btn-sec" onClick={() => setReajuste(true)}>Reajustar {sel.size} preço(s)</button>}
         {admin && aba === 'pontos' && <button className="btn btn-pri" onClick={() => setFormEst({ uf: 'SP' })}><Icone n="mais" />Novo ponto</button>}
-        {admin && aba === 'faces' && <button className="btn btn-pri" onClick={() => setFormFace({ tipo: 'outdoor', status: 'ativo', face: 'Única', slots: 1 })}><Icone n="mais" />Nova face</button>}
+        {admin && aba === 'faces' && <button className="btn btn-pri" onClick={() => setFormFace({ tipo: 'outdoor', status: 'ativo', face: 'Única', slots: 1, precoModo: 'bissemana' })}><Icone n="mais" />Nova face</button>}
       </>} />
       <Abas valor={aba} onChange={setAba} opcoes={[['faces', 'Faces'], ['pontos', 'Pontos e licenças']]} />
       <div className="miolo">
@@ -96,7 +98,7 @@ export default function Paineis() {
           <div className="card tabela-wrap">
             {lf.length ? (
               <table className="tabela">
-                <thead><tr>{admin && <th style={{ width: 40 }}><input type="checkbox" aria-label="Selecionar todas" checked={sel.size === lf.length} onChange={(e) => setSel(e.target.checked ? new Set(lf.map((f) => f.id)) : new Set())} /></th>}<th>Face</th><th>Local</th><th className="esconde-movel">Formato</th><th className="dir">Preço/BI</th><th>Situação</th></tr></thead>
+                <thead><tr>{admin && <th style={{ width: 40 }}><input type="checkbox" aria-label="Selecionar todas" checked={sel.size === lf.length} onChange={(e) => setSel(e.target.checked ? new Set(lf.map((f) => f.id)) : new Set())} /></th>}<th>Face</th><th>Local</th><th className="esconde-movel">Formato</th><th className="dir">Preço</th><th>Situação</th></tr></thead>
                 <tbody>
                   {lf.map((f) => (
                     <tr key={f.id} className="clicavel" onClick={() => setFormFace(f)}>
@@ -104,7 +106,7 @@ export default function Paineis() {
                       <td><span className="mono" style={{ fontWeight: 500 }}>{f.codigo}</span><div className="sm t3">{f.estruturaCodigo}</div></td>
                       <td className="xs">{f.endereco}<div className="sm t3">{f.cidade}{f.sentido ? ` · ${f.sentido}` : ''}</div></td>
                       <td className="esconde-movel xs">{TIPO_LBL[f.tipo]}{f.tipo === 'led' ? ` · ${f.slots} cotas` : ''}{f.largura ? <div className="sm t3">{f.largura}×{f.altura} m{f.iluminado ? ' · iluminado' : ''}</div> : null}</td>
-                      <td className="dir mono">{money(f.valorBi)}</td>
+                      <td className="dir mono">{precoFace(f, money)}</td>
                       <td>{f.status === 'ativo' ? <Badge tom="ok">À venda</Badge> : <Badge tom="neu">Fora de venda</Badge>}</td>
                     </tr>
                   ))}

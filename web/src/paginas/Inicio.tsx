@@ -88,7 +88,7 @@ export default function Inicio() {
                   {d.livres.map((f: any) => (
                     <li key={f.id} className="li clicavel" style={{ minHeight: 48, flexWrap: 'nowrap' }} onClick={() => nav(`/agenda?reservar=1&face=${f.id}`)}>
                       <span className="flex1 trunc"><span className="mono" style={{ fontWeight: 500 }}>{f.codigo}</span> <span className="t2">{f.tipo === 'led' ? `LED · ${f.livres} de ${f.slots} cotas` : `${TIPO_LBL[f.tipo]} · ${f.cidade || ''}`}</span></span>
-                      <span className="mono">{moneyCurto(f.valorBi)}</span>
+                      <span className="mono">{f.precoModo === 'mensal' ? `${moneyCurto(f.valorMes)}/mês` : moneyCurto(f.valorBi)}</span>
                     </li>
                   ))}
                 </ul>
