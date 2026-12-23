@@ -1,5 +1,5 @@
 import type { ConfigEmpresa } from './config';
-import { parseISO, daysIncl } from './datas';
+import { addDays, addMonths, daysIncl, parseISO } from './datas';
 
 export const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -15,15 +15,38 @@ export function sazonalPct(cfg: Pick<ConfigEmpresa, 'sazonal'>, mes: number): nu
   return p;
 }
 
-export interface PainelPreco { tipo: string; valorBi: number; slots?: number }
+export interface PainelPreco { tipo: string; valorBi: number; slots?: number; precoModo?: string; valorMes?: number | null }
+
+/** Preço de bissemana equivalente a um preço mensal (para comparar faces na agenda e no início). */
+export const biDoMes = (valorMes: number) => round2(((Number(valorMes) || 0) * 14) / 30);
+
+/** "R$ 2.900,00/mês" ou "R$ 1.800,00/BI", conforme a face é vendida. */
+export const precoFace = (p: { valorBi: number; precoModo?: string; valorMes?: number | null }, fmt: (v: number) => string) =>
+  p.precoModo === 'mensal' ? `${fmt(+(p.valorMes || 0))}/mês` : `${fmt(p.valorBi)}/BI`;
 
 /**
  * Valor de tabela de uma face num período. O preço da bissemana é dividido por
  * 14 e aplicado dia a dia, com o acréscimo de temporada do mês de cada dia.
  * No LED, o preço é por cota (inserção) contratada.
+ * Faces vendidas por mês cobram cada mês cheio (de 10/03 a 09/04 = 1 mês) e
+ * os dias que sobram na proporção de 30.
  */
 export function tabelaPeriodo(cfg: Pick<ConfigEmpresa, 'sazonal'>, p: PainelPreco, ini: string, fim: string, cotas = 1): number {
   if (!p || !ini || !fim || fim < ini) return 0;
+  const cot = p.tipo === 'led' ? Math.max(1, +cotas || 1) : 1;
+  if (p.precoModo === 'mensal') {
+    let t = 0;
+    for (let i = 0, a = ini; a <= fim; a = addMonths(ini, ++i)) {
+      const b = addDays(addMonths(ini, i + 1), -1);
+      const ate = b <= fim ? b : fim;
+      const dias = daysIncl(a, ate);
+      const fracao = b <= fim ? 1 : Math.min(1, dias / 30);
+      let alta = 0;
+      for (let d = a; d <= ate; d = addDays(d, 1)) alta += sazonalPct(cfg, Number(d.slice(5, 7)));
+      t += (+(p.valorMes || 0)) * fracao * (1 + alta / dias / 100);
+    }
+    return round2(t * cot);
+  }
   const porDia = (+p.valorBi || 0) / 14;
   let total = 0;
   let d = parseISO(ini);
@@ -36,7 +59,7 @@ export function tabelaPeriodo(cfg: Pick<ConfigEmpresa, 'sazonal'>, p: PainelPrec
     d = new Date(seg);
     d.setDate(d.getDate() + 1);
   }
-  return round2(total * (p.tipo === 'led' ? Math.max(1, +cotas || 1) : 1));
+  return round2(total * cot);
 }
 
 /** Desconto sugerido pela quantidade de faces diferentes no contrato. */

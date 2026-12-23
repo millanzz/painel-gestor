@@ -3,9 +3,10 @@
 // Uso: npm run db:seed   (apaga e recria a empresa "Painéis ABC Mídia (exemplo)")
 import bcrypt from 'bcryptjs';
 import path from 'node:path';
-import { addDays, CONFIG_PADRAO, criarCalendario, DIAS_TESTE, TERMOS_VERSAO, today } from '@shared';
+import { addDays, CONFIG_PADRAO, biDoMes, criarCalendario, daysIncl, DIAS_TESTE, TERMOS_VERSAO, today } from '@shared';
 import { inserir, pool, q1, tx } from './db';
 import { env } from './env';
+import { novoConvite, validadeConvite } from './rotas/empresa';
 import { sincronizarOS } from './dominio';
 import { migrar } from './migrate';
 
@@ -29,8 +30,10 @@ const CONTAS_EXEMPLO = `email LIKE '%@paineisabc.exemplo' OR email IN ('marketin
 
 /** Aplica a senha atual às contas de exemplo já criadas (para trocar SENHA_EXEMPLO sem recriar os dados). */
 export async function atualizarSenhaExemplo(senha = senhaExemplo()) {
+  const u = await q1<any>(pool, `SELECT senha_hash FROM usuarios WHERE email = 'admin@paineisabc.exemplo'`);
+  if (u && (await bcrypt.compare(senha, u.senhaHash))) return; // nada mudou: não derruba quem está usando
   const hash = await bcrypt.hash(senha, 10);
-  await pool.query(`UPDATE usuarios SET senha_hash = $1 WHERE ${CONTAS_EXEMPLO}`, [hash]);
+  await pool.query(`UPDATE usuarios SET senha_hash = $1, sessao_versao = sessao_versao + 1 WHERE ${CONTAS_EXEMPLO}`, [hash]);
 }
 
 function fotoSvg(texto: string, cor: string, fundo = '#8EC5E8') {
@@ -86,7 +89,7 @@ export async function seed() {
       ['P-003', 'E-003', 'Única', 'frontlight', 9, 3, true, 2900, 'ativo', 'Sentido bairro'],
       ['P-004', 'E-004', 'Única', 'outdoor', 9, 3, false, 1600, 'ativo', 'Sentido centro'],
       ['P-005', 'E-005', 'Única', 'backlight', 9, 3, true, 3400, 'ativo', 'Sentido São Paulo'],
-      ['P-006', 'E-006', 'Única', 'empena', 10, 20, false, 6500, 'ativo', 'Fachada lateral'],
+      ['P-006', 'E-006', 'Única', 'empena', 10, 20, false, biDoMes(14000), 'ativo', 'Fachada lateral', { precoModo: 'mensal', valorMes: 14000 }],
       ['P-007', 'E-007', 'Única', 'outdoor', 9, 3, false, 1200, 'inativo', 'Sentido bairro'],
       ['P-008', 'E-008', 'Única', 'led', 6, 3, true, 900, 'ativo', 'Dupla face', { slots: 6, insercaoSeg: 10, loopSeg: 60, horasDia: 18 }],
     ];
@@ -115,7 +118,7 @@ export async function seed() {
       const u = await q1<any>(c, 'INSERT INTO usuarios (nome, email, senha_hash, termos_versao, termos_aceitos_em) VALUES ($1,$2,$3,$4,now()) RETURNING id', [nome, email, hash, TERMOS_VERSAO]);
       mem[k] = await ins('membros', { usuarioId: u.id, nome, email, perfil, clienteId: ck ? cli[ck].id : null });
     }
-    await ins('membros', { nome: 'Diego Lima', email: 'midia@faro.exemplo', perfil: 'cliente', clienteId: cli.faro.id, convite: 'DIE-5R8N' });
+    await ins('membros', { nome: 'Diego Lima', email: 'midia@faro.exemplo', perfil: 'cliente', clienteId: cli.faro.id, convite: novoConvite('Diego'), conviteExpira: validadeConvite() });
 
     /* contratos */
     const k: Record<string, any> = {};
@@ -139,14 +142,14 @@ export async function seed() {
     await R('r4', 'P-003', 'aniv', 0, 3, 'confirmado');
     await R('r5', 'P-004', 'aniv', 0, 3, 'confirmado');
     await R('r6', 'P-008', 'aniv', 0, 3, 'confirmado', { slots: 2 });
-    await R('r7', 'P-001', 'vest', 3, 5, 'reservado', { validade: addDays(t, 1) });
-    await R('r8', 'P-006', 'vest', 3, 5, 'reservado', { validade: addDays(t, 4) });
+    await R('r7', 'P-001', 'vest', 3, 5, 'reservado', { validade: addDays(t, 5) });
+    await R('r8', 'P-006', 'vest', 3, 5, 'reservado', { validade: addDays(t, 5) });
     await R('r12', 'P-006', 'black', 3, 4, 'fila');
-    await R('r13', 'P-002-B', 'black', 2, 3, 'reservado', { validade: addDays(t, 4) });
+    await R('r13', 'P-002-B', 'black', 2, 3, 'reservado'); // em aprovação: segura até a resposta
     await R('r9', 'P-002-A', 'suv', -7, -5, 'confirmado');
     await R('r10', 'P-003', 'suv', -7, -5, 'confirmado');
     // Trabalhos de campo já feitos na campanha que está no ar.
-    await c.query(`UPDATE ordens_servico SET status = 'concluida', concluida_em = prazo WHERE empresa_id = $1 AND (prazo < CURRENT_DATE - 30 OR (reserva_id = ANY($2) AND tipo IN ('colagem','conteudo')))`, [E, [rs.r1.id, rs.r2.id, rs.r11.id, rs.r6.id]]);
+    await c.query(`UPDATE ordens_servico SET status = 'concluida', concluida_em = prazo WHERE empresa_id = $1 AND (prazo < hoje() - 30 OR (reserva_id = ANY($2) AND tipo IN ('colagem','conteudo')))`, [E, [rs.r1.id, rs.r2.id, rs.r11.id, rs.r6.id]]);
     await c.query(`UPDATE ordens_servico SET status = 'concluida', concluida_em = prazo WHERE empresa_id = $1 AND reserva_id = ANY($2)`, [E, [rs.r9.id, rs.r10.id]]);
 
     /* financeiro */
@@ -186,14 +189,29 @@ export async function seed() {
 
     const foto = async (r: any, painel: string, lat: number | null, lng: number | null, verificacao: string, dist: number | null, cor: string, txt: string, fundo?: string) => {
       const a = await arq(`foto-${painel}.svg`, fotoSvg(txt, cor, fundo));
-      await ins('comprovacoes', { reservaId: r.id, painelId: pn[painel].id, contratoId: r.contratoId, data: r.ini, membroId: mem.carlos.id, tipo: 'colagem', arquivoId: a.id, exif: lat ? { lat, lng, dataHora: `${r.ini}T09:42:00` } : {}, verificacao, distanciaM: dist });
+      await ins('comprovacoes', { reservaId: r.id, painelId: pn[painel].id, contratoId: r.contratoId, data: r.ini, membroId: mem.carlos.id, tipo: 'colagem', arquivoId: a.id, exif: lat ? { lat, lng, dataHora: `${r.ini}T09:42:00` } : {}, verificacao, distanciaM: dist, situacao: 'aprovada', capturadaEm: `${r.ini}T09:42:00-03:00` });
     };
     await foto(rs.r1, 'P-001', -23.69561, -46.55588, 'ok', 21, '#C8102E', 'FEIRÃO DE SEMINOVOS');
     await foto(rs.r2, 'P-002-A', -23.72118, -46.56532, 'ok', 38, '#C8102E', 'FEIRÃO DE SEMINOVOS', '#9CC3DA');
     await foto(rs.r11, 'P-008', -23.68612, -46.62311, 'ok', 14, '#C8102E', 'FEIRÃO · LED', '#2B3A55');
     await foto(rs.r6, 'P-008', -23.68612, -46.62311, 'ok', 14, '#E87722', 'BOM PREÇO · LED', '#2B3A55');
-    const fp = await arq('ponto-e001.svg', fotoSvg('E-001 · AV. KENNEDY', '#3A6EA5'));
-    await ins('fotos_ponto', { estruturaId: est['E-001'].id, arquivoId: fp.id, data: addDays(t, -200) });
+    for (const [codigo] of ests) {
+      const fp = await arq(`ponto-${codigo.toLowerCase()}.svg`, fotoSvg(`${codigo} · ANUNCIE AQUI`, '#3A6EA5', codigo > 'E-004' ? '#9CC3DA' : '#8EC5E8'));
+      await ins('fotos_ponto', { estruturaId: est[codigo].id, arquivoId: fp.id, data: addDays(t, -200) });
+    }
+    for (const [ct, a, nome, origem, quem] of [[k.feirao, a1, 'feirao-seminovos-9x3.svg', 'cliente', 'Marina Duarte'], [k.aniv, a2, 'bompreco-aniversario.svg', 'cliente', 'Diego Lima']] as any[]) {
+      const ar = await q1<any>(c, 'SELECT id FROM artes WHERE contrato_id = $1', [ct.id]);
+      await ins('arte_arquivos', { arteId: ar.id, arquivoId: a.id, nome, origem, enviadoPor: quem });
+    }
+
+    /* produção cobrada à parte e exibições do LED */
+    await ins('contrato_itens', { contratoId: k.vest.id, tipo: 'impressao', descricao: 'Papel 32 folhas para P-001', quantidade: 1, valorUnitario: 480, custoUnitario: 310 });
+    await ins('contrato_itens', { contratoId: k.vest.id, tipo: 'lona', descricao: 'Lona 10×20 m para a empena', quantidade: 1, valorUnitario: 5200, custoUnitario: 3900 });
+    await ins('contrato_itens', { contratoId: k.vest.id, tipo: 'instalacao', descricao: 'Instalação com rapel', quantidade: 1, valorUnitario: 1800, custoUnitario: 1400 });
+    for (const [r, cotas] of [[rs.r11, 1], [rs.r6, 2]] as [any, number][]) {
+      const dias = Math.max(0, daysIncl(r.ini, addDays(t, -1)));
+      for (let i = 0; i < dias; i++) await ins('exibicoes', { painelId: r.painelId, contratoId: r.contratoId, data: addDays(r.ini, i), insercoes: 1080 * cotas - (i % 5) * 9 });
+    }
 
     /* integrações em modo simulado, para demonstrar sem contratar nada */
     await c.query(`INSERT INTO integracoes (empresa_id, tipo, provedor, config) VALUES ($1, 'whatsapp', 'simulado', $2), ($1, 'nfse', 'simulado', $3)`,

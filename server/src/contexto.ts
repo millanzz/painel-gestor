@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { mesclarConfig, podeEditar, podeLer, PERFIS, today, type ConfigEmpresa, type Perfil, type Recurso } from '@shared';
+import { addDays, mesclarConfig, podeEditar, podeLer, PERFIS, today, type ConfigEmpresa, type Perfil, type Recurso } from '@shared';
 import { pool, q1 } from './db';
 import { env } from './env';
 import { ErroApi, proibido } from './http';
@@ -17,6 +17,8 @@ export interface Ctx {
   clienteId: string | null;
   autorNome: string;
   cfg: ConfigEmpresa;
+  /** Chamada feita por uma regra do próprio sistema (PI, aditivo, troca), que pode confirmar faces. */
+  interno?: boolean;
 }
 
 declare global {
@@ -25,26 +27,29 @@ declare global {
   }
 }
 
-export function assinar(uid: string, eid: string | null) {
-  return jwt.sign({ uid, eid }, env.jwtSecret, { expiresIn: '30d' });
+export function assinar(uid: string, eid: string | null, v: number) {
+  return jwt.sign({ uid, eid, v }, env.jwtSecret, { expiresIn: '30d' });
 }
 
-export function gravarSessao(res: Response, uid: string, eid: string | null) {
-  res.cookie(COOKIE, assinar(uid, eid), { httpOnly: true, sameSite: 'lax', secure: env.producao, maxAge: 30 * 864e5, path: '/' });
+export async function gravarSessao(res: Response, uid: string, eid: string | null) {
+  const u = await q1<any>(pool, 'SELECT sessao_versao FROM usuarios WHERE id = $1', [uid]);
+  res.cookie(COOKIE, assinar(uid, eid, u?.sessaoVersao ?? 1), { httpOnly: true, sameSite: 'lax', secure: env.producao, maxAge: 30 * 864e5, path: '/' });
 }
 
 /** Exige usuário logado (não exige empresa). */
-export function autenticado(req: Request, _res: Response, next: NextFunction) {
+export async function autenticado(req: Request, _res: Response, next: NextFunction) {
   const tok = req.cookies?.[COOKIE];
   if (!tok) return next(new ErroApi(401, 'Entre na sua conta para continuar.'));
+  let p: { uid: string; eid: string | null; v?: number };
+  try { p = jwt.verify(tok, env.jwtSecret) as any; } catch { return next(new ErroApi(401, 'Sua sessão expirou. Entre de novo.')); }
   try {
-    const p = jwt.verify(tok, env.jwtSecret) as { uid: string; eid: string | null };
+    // Trocar ou redefinir a senha muda a versão e derruba as sessões anteriores.
+    const u = await q1<any>(pool, 'SELECT sessao_versao FROM usuarios WHERE id = $1', [p.uid]);
+    if (!u || u.sessaoVersao !== (p.v ?? 1)) return next(new ErroApi(401, 'Sua sessão expirou. Entre de novo.'));
     req.uid = p.uid;
     req.eid = p.eid;
     next();
-  } catch {
-    next(new ErroApi(401, 'Sua sessão expirou. Entre de novo.'));
-  }
+  } catch (e) { next(e); }
 }
 
 /** Exige usuário logado e com acesso à empresa ativa; preenche req.ctx. */
@@ -72,6 +77,8 @@ export async function naEmpresa(req: Request, res: Response, next: NextFunction)
 export function situacaoPlano(cfg: ConfigEmpresa) {
   let status = cfg.plano.status || 'trial';
   if (status === 'trial' && cfg.plano.trialAte && cfg.plano.trialAte < today()) status = 'vencido';
+  // Assinatura paga: dá uma semana de tolerância depois do vencimento.
+  if (status === 'ativo' && cfg.plano.proximaCobranca && addDays(cfg.plano.proximaCobranca, 7) < today()) status = 'vencido';
   return status;
 }
 

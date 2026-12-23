@@ -47,7 +47,7 @@ export async function cobrancasAutomaticas(forcar = false, soEmpresa?: string) {
       const { etapa } = etapaCobranca(ctx.cfg.regua, f.vencimento);
       if (etapa == null || (f.enviadas || []).includes(etapa) || !f.clienteTelefone) continue;
       // Não reenvia se já houve falha hoje para esta parcela (evita insistir num número errado).
-      const falhou = await q1(pool, `SELECT 1 FROM mensagens WHERE lancamento_id = $1 AND status = 'erro' AND criado_em::date = CURRENT_DATE`, [f.id]);
+      const falhou = await q1(pool, `SELECT 1 FROM mensagens WHERE lancamento_id = $1 AND status = 'erro' AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = hoje()`, [f.id]);
       if (falhou) continue;
       const r = await enviarCobranca(ctx, f, etapa, true);
       if (r.ok) enviadas++;

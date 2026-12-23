@@ -4,7 +4,7 @@ import { snake, type Db } from './db';
 const IGNORAR = new Set(['id', 'empresaId', 'criadoEm', 'atualizadoEm', 'excluidoEm', 'excluidoPor', 'dados']);
 const ROTULOS: Record<string, string> = {
   status: 'situação', valor: 'valor', ini: 'início', fim: 'fim', painelId: 'face', perfil: 'perfil',
-  vencimento: 'vencimento', valorBi: 'preço/BI', pagoEm: 'pago em', validade: 'validade', campanha: 'campanha',
+  vencimento: 'vencimento', valorBi: 'preço/BI', valorMes: 'preço/mês', precoModo: 'modo de preço', pagoEm: 'pago em', validade: 'validade', campanha: 'campanha',
   prazo: 'prazo', nfStatus: 'nota fiscal', nfNumero: 'nº da nota', codigo: 'código', nome: 'nome',
 };
 

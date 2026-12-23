@@ -1,5 +1,8 @@
 const e = process.env;
 
+// O dia do negócio é o de Brasília, mesmo em servidores que rodam em UTC.
+e.TZ = 'America/Sao_Paulo';
+
 export const env = {
   databaseUrl: e.DATABASE_URL || 'postgres://painel:painel@localhost:5432/painel_gestor',
   jwtSecret: e.JWT_SECRET || 'dev-segredo-troque',
@@ -24,6 +27,15 @@ export const env = {
 
   sentryDsn: e.SENTRY_DSN || '',
 
+  /* cobrança da assinatura: com ASAAS_API_KEY cobra de verdade; sem ela, "simulado" (demonstração)
+     ou "manual" (o dono do sistema dá baixa) */
+  asaasKey: e.ASAAS_API_KEY || '',
+  asaasUrl: (e.ASAAS_URL || 'https://api.asaas.com/v3').replace(/\/$/, ''),
+  asaasWebhookToken: e.ASAAS_WEBHOOK_TOKEN || '',
+  cobrancaSimulada: e.COBRANCA_SIMULADA ? e.COBRANCA_SIMULADA === '1' : e.NODE_ENV !== 'production',
+  /* contas que administram as assinaturas de todas as empresas (e-mails separados por vírgula) */
+  donos: (e.DONO_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean),
+
   /* "1" cria a exibidora de exemplo na primeira vez que o servidor sobe (para demonstração) */
   criarExemplo: e.CRIAR_EXEMPLO === '1',
   /* senha das contas de exemplo; obrigatória em produção (o repositório é público) */
@@ -35,6 +47,10 @@ export const env = {
   resendUrl: e.RESEND_URL || 'https://api.resend.com',
 };
 
-if (env.producao && env.jwtSecret === 'dev-segredo-troque') {
-  console.warn('[aviso] JWT_SECRET não definido: defina um segredo forte em produção.');
+/** Segredos que aparecem no repositório: em produção qualquer pessoa poderia forjar uma sessão com eles. */
+const PUBLICOS = ['dev-segredo-troque', 'troque-este-segredo', 'troque-este-segredo-em-producao'];
+export function conferirSegredo(segredo: string, producao: boolean) {
+  if (producao && (segredo.length < 24 || PUBLICOS.includes(segredo))) {
+    throw new Error('Defina JWT_SECRET com um texto aleatório de pelo menos 24 caracteres para rodar em produção.');
+  }
 }

@@ -23,6 +23,15 @@ export function addDays(d: string | Date, n: number): string {
   return isoOf(x);
 }
 
+/** Mesmo dia n meses depois (31/01 + 1 mês = 28 ou 29/02). */
+export function addMonths(d: string, n: number): string {
+  const x = parseISO(d);
+  const dia = x.getDate();
+  const y = new Date(x.getFullYear(), x.getMonth() + n, 1);
+  y.setDate(Math.min(dia, new Date(y.getFullYear(), y.getMonth() + 1, 0).getDate()));
+  return isoOf(y);
+}
+
 /** Quantidade de dias de a até b, contando os dois. */
 export function daysIncl(a: string, b: string): number {
   return Math.round((parseISO(b).getTime() - parseISO(a).getTime()) / 864e5) + 1;

@@ -1,9 +1,12 @@
 import { z } from 'zod';
-import { addDays, fdate, tabelaPeriodo, today } from '@shared';
+import { addDays, fdate, round2, tabelaPeriodo, today } from '@shared';
 import { editar, interno } from '../contexto';
 import { excluir, rotasCrud, salvar, buscar, type DefRecurso } from '../crud';
 import { inserir, pool, q, q1, tx } from '../db';
-import { cal, clienteBloqueado, conflitos, proxNumero, resumoContrato, sincronizarOS, verificarReserva } from '../dominio';
+import {
+  anularAceite, cal, clienteBloqueado, conflitos, mapaPrecos, proxNumero, resumoContrato, sincronizarOS, validadeOpcao, verificarReserva,
+} from '../dominio';
+import { conferirVinculos } from '../crud';
 import { invalido, naoEncontrado, validar, zDataObrig, zId, zTexto } from '../http';
 
 const ST = ['reservado', 'confirmado', 'fila', 'expirada', 'cancelada'] as const;
@@ -25,7 +28,18 @@ export const defReservas: DefRecurso = {
   contratoDe: (r) => r.contratoId,
   async antes(c, ctx, d, anterior) {
     const r = { ...anterior, ...d };
-    if (r.status === 'reservado' && !r.validade) d.validade = addDays(today(), +ctx.cfg.opcaoDias || 5);
+    if (!ctx.interno) {
+      if (r.status === 'confirmado' && anterior?.status !== 'confirmado' && (r.contratoId || ctx.perfil !== 'admin'))
+        throw invalido('A face só é confirmada pela emissão do PI (ou pelo aditivo, se o contrato já está ativo). Reserve como opção.');
+      if (anterior?.status === 'confirmado' && anterior.contratoId && ctx.perfil !== 'admin'
+        && ['painelId', 'ini', 'fim', 'slots', 'status', 'contratoId'].some((x) => d[x] !== undefined && d[x] !== anterior[x]))
+        throw invalido('Esta face já está confirmada no PI. Use "Trocar face" ou cancele o contrato.');
+    }
+    if (r.contratoId && !anterior) {
+      const k = await q1<any>(c, 'SELECT status FROM contratos WHERE id = $1 AND empresa_id = $2', [r.contratoId, ctx.empresaId]);
+      if (k && ['encerrado', 'cancelado'].includes(k.status) && !ctx.interno) throw invalido('Este contrato já foi encerrado ou cancelado.');
+    }
+    if (r.status === 'reservado' && (!d.validade || d.validade < today()) && (!anterior || anterior.status !== 'reservado')) d.validade = await validadeOpcao(c, ctx, r.contratoId);
     if (r.status !== 'reservado') d.validade = null;
     if (r.contratoId && !r.campanha) {
       const k = await q1<any>(c, 'SELECT campanha FROM contratos WHERE id = $1 AND empresa_id = $2', [r.contratoId, ctx.empresaId]);
@@ -33,8 +47,23 @@ export const defReservas: DefRecurso = {
     }
     await verificarReserva(c, ctx, { ...r, ...d, id: anterior?.id }, !anterior);
   },
-  async depois(c, ctx, r) { await sincronizarOS(c, ctx, r); },
-  async aoExcluir(c, ctx, r) { await sincronizarOS(c, ctx, { ...r, excluidoEm: today() }); },
+  async depois(c, ctx, r, anterior) {
+    await sincronizarOS(c, ctx, r);
+    if (!anterior || ['painelId', 'ini', 'fim', 'slots', 'status'].some((x) => r[x] !== anterior[x])) await anularAceite(c, ctx, r.contratoId, 'as faces mudaram');
+  },
+  async aoExcluir(c, ctx, r) {
+    if (r.status === 'confirmado' && r.contratoId && ctx.perfil !== 'admin' && !ctx.interno) throw invalido('Esta face já está confirmada no PI. Peça a um administrador ou cancele o contrato.');
+    await sincronizarOS(c, ctx, { ...r, excluidoEm: today() });
+    if (!r.contratoId || r.status !== 'reservado') return;
+    await anularAceite(c, ctx, r.contratoId, 'as faces mudaram');
+    // Tirou uma face da proposta: o valor cai junto, com o mesmo desconto.
+    const k = await q1<any>(c, `SELECT * FROM contratos WHERE id = $1 AND status IN ('proposta','aprovacao','aprovada')`, [r.contratoId]);
+    if (!k) return;
+    const rsm = await resumoContrato(c, ctx, k);
+    const p = (await mapaPrecos(c, ctx.empresaId)).get(r.painelId);
+    const antes = rsm.tabela + (p ? tabelaPeriodo(ctx.cfg, p, r.ini, r.fim, r.slots) : 0);
+    if (antes) await c.query('UPDATE contratos SET valor = $2, valor_tabela = $3, atualizado_em = now() WHERE id = $1', [k.id, round2((k.valor * rsm.tabela) / antes), rsm.tabela]);
+  },
   filtro(req, params) {
     let s = '';
     if (req.query.de) { params.push(req.query.de); s += ` AND t.fim >= $${params.length}`; }
@@ -51,7 +80,7 @@ export const rotasReservas = rotasCrud(defReservas, (r) => {
   r.post('/disponibilidade', interno, async (req, res) => {
     const d = validar(z.object({ painelIds: z.array(z.string().uuid()).min(1).max(200), ini: zDataObrig, fim: zDataObrig, slots: z.number().int().min(1).default(1) }), req.body);
     const ctx = req.ctx!;
-    const ps = await q<any>(pool, 'SELECT id, codigo, tipo, valor_bi, slots, status FROM paineis WHERE empresa_id = $1 AND id = ANY($2) AND excluido_em IS NULL', [ctx.empresaId, d.painelIds]);
+    const ps = await q<any>(pool, 'SELECT id, codigo, tipo, valor_bi, slots, status, preco_modo, valor_mes FROM paineis WHERE empresa_id = $1 AND id = ANY($2) AND excluido_em IS NULL', [ctx.empresaId, d.painelIds]);
     const out = [];
     for (const p of ps) {
       const cf = await conflitos(pool, ctx.empresaId, { painelId: p.id, ini: d.ini, fim: d.fim, slots: d.slots }, false);
@@ -63,7 +92,7 @@ export const rotasReservas = rotasCrud(defReservas, (r) => {
         ocupadaPor: ocup ? { campanha: ocup.campanha, status: ocup.status, ini: ocup.ini, fim: ocup.fim, validade: ocup.validade } : null,
         cotas: p.tipo === 'led' ? { total: p.slots, usadas: cf.usado } : null,
         fila: fila?.n || 0,
-        tabela: tabelaPeriodo(ctx.cfg, { tipo: p.tipo, valorBi: p.valorBi }, d.ini, d.fim, d.slots),
+        tabela: tabelaPeriodo(ctx.cfg, p, d.ini, d.fim, d.slots),
       });
     }
     res.json({ periodo: cal(ctx.cfg).biLabel(d.ini, d.fim), faces: out });
@@ -86,22 +115,25 @@ export const rotasReservas = rotasCrud(defReservas, (r) => {
     const out = await tx(async (c) => {
       let contratoId = d.contratoId || null;
       let campanha = '';
+      let antes: { tabela: number; valor: number } | null = null;
       if (!contratoId) {
         if (!d.novo) throw invalido('Escolha o contrato ou o cliente da nova proposta.');
+        await conferirVinculos(c, ctx.empresaId, d.novo);
         if (ctx.perfil !== 'admin' && (await clienteBloqueado(c, ctx, d.novo.clienteId))) throw invalido('Cliente bloqueado por atraso nos pagamentos. Peça a um administrador.');
         const numero = await proxNumero(c, ctx.empresaId, 'CT', 'numero');
         const k = await inserir<any>(c, 'contratos', {
           empresaId: ctx.empresaId, numero, clienteId: d.novo.clienteId, agenciaId: d.novo.agenciaId || null,
           vendedorId: ctx.perfil === 'comercial' || ctx.perfil === 'admin' ? ctx.membroId : null,
-          campanha: d.novo.campanha, data: today(), valor: 0, status: 'proposta', validadeProposta: addDays(today(), 10),
+          campanha: d.novo.campanha, data: today(), valor: 0, status: 'proposta', validadeProposta: addDays(today(), +ctx.cfg.opcaoDias || 5),
         }, ['empresaId', 'numero', 'clienteId', 'agenciaId', 'vendedorId', 'campanha', 'data', 'valor', 'status', 'validadeProposta']);
         contratoId = k.id;
         campanha = d.novo.campanha;
       } else {
-        const k = await q1<any>(c, 'SELECT campanha, status FROM contratos WHERE id = $1 AND empresa_id = $2', [contratoId, ctx.empresaId]);
+        const k = await q1<any>(c, 'SELECT * FROM contratos WHERE id = $1 AND empresa_id = $2', [contratoId, ctx.empresaId]);
         if (!k) throw naoEncontrado('Contrato');
         if (['encerrado', 'cancelado'].includes(k.status)) throw invalido('Este contrato já foi encerrado ou cancelado.');
         campanha = k.campanha;
+        if (k.status !== 'ativo') antes = { tabela: (await resumoContrato(c, ctx, k)).tabela, valor: k.valor };
       }
       const criadas: string[] = [], fila: string[] = [], ignoradas: string[] = [];
       for (const f of d.faces) {
@@ -118,14 +150,22 @@ export const rotasReservas = rotasCrud(defReservas, (r) => {
         const rsm = await resumoContrato(c, ctx, k);
         await c.query('UPDATE contratos SET valor = $2, valor_tabela = $3 WHERE id = $1', [contratoId, rsm.sugerido, rsm.tabela]);
       }
-      return { contratoId, criadas, fila, ignoradas };
+      // Face nova numa proposta existente soma ao valor, mantendo o desconto negociado.
+      let valor: number | undefined;
+      if (antes && criadas.length) {
+        const k = await q1<any>(c, 'SELECT * FROM contratos WHERE id = $1', [contratoId]);
+        const rsm = await resumoContrato(c, ctx, k);
+        valor = antes.tabela && antes.valor ? round2((rsm.tabela * antes.valor) / antes.tabela) : rsm.sugerido;
+        await c.query('UPDATE contratos SET valor = $2, valor_tabela = $3, atualizado_em = now() WHERE id = $1', [contratoId, valor, rsm.tabela]);
+      }
+      return { contratoId, criadas, fila, ignoradas, valor };
     });
     res.status(201).json(out);
   });
 
   /** Troca a face de uma reserva, inteira ou a partir de uma data. */
   r.post('/:id/trocar', editar('reservas'), async (req, res) => {
-    const ctx = req.ctx!;
+    const ctx = { ...req.ctx!, interno: true };
     const d = validar(z.object({ painelId: z.string().uuid(), aPartirDe: zDataObrig.optional() }), req.body);
     const out = await tx(async (c) => {
       const r0 = await buscar<any>(c, defReservas, ctx.empresaId, String(req.params.id));
@@ -145,7 +185,7 @@ export const rotasReservas = rotasCrud(defReservas, (r) => {
   /** Promove uma reserva da fila para opção, se a face liberou. */
   r.post('/:id/promover', editar('reservas'), async (req, res) => {
     const ctx = req.ctx!;
-    const out = await salvar(defReservas, ctx, { status: 'reservado', validade: addDays(today(), +ctx.cfg.opcaoDias || 5) }, String(req.params.id));
+    const out = await salvar(defReservas, ctx, { status: 'reservado' }, String(req.params.id));
     res.json(out);
   });
 

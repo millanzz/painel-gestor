@@ -1,9 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
-import { addDays, mesclarConfig, PERFIS, PERFIS_LISTA, PLANOS, today, type Perfil } from '@shared';
+import { mesclarConfig, PERFIS, PERFIS_LISTA, PLANOS, today, type Perfil } from '@shared';
 import { env } from '../env';
 import { enviarEmail, modelo } from '../integracoes/email';
+import { gerarBackup, restaurarBackup } from '../backup';
+import { cancelarAssinatura, escolherPlano, faturasDaEmpresa, confirmarFatura, modoCobranca } from '../assinatura';
 import { registrar } from '../auditoria';
 import { editar, situacaoPlano, soAdmin } from '../contexto';
 import { rotasCrud, type DefRecurso } from '../crud';
@@ -39,32 +42,56 @@ empresa.patch('/config', soAdmin, editar('config'), async (req, res) => {
   res.json(novo);
 });
 
-/** Troca de plano. A cobrança da assinatura fica a cargo do provedor de pagamento escolhido. */
+/** Escolhe ou troca de plano. O acesso só é renovado quando a fatura é paga. */
 empresa.post('/plano', soAdmin, async (req, res) => {
   const ctx = req.ctx!;
   const { id } = validar(z.object({ id: z.enum(Object.keys(PLANOS) as [string, ...string[]]) }), req.body);
   const u = await uso(ctx.empresaId);
   const p = PLANOS[id];
   if (u.paineis > p.paineis || u.usuarios > p.usuarios) throw invalido(`O plano ${p.nome} comporta ${p.paineis} faces e ${p.usuarios} usuários. Hoje vocês usam ${u.paineis} e ${u.usuarios}.`);
-  const plano = { id, status: 'ativo', trialAte: ctx.cfg.plano.trialAte, proximaCobranca: addDays(today(), 30) };
-  await pool.query(`UPDATE empresas SET config = jsonb_set(config, '{plano}', $2::jsonb) WHERE id = $1`, [ctx.empresaId, JSON.stringify(plano)]);
-  await registrar(pool, ctx, 'mudou plano', 'config', null, { rotulo: `Plano ${p.nome}` });
-  res.json(plano);
+  const fatura = await escolherPlano(ctx, id);
+  await registrar(pool, ctx, 'escolheu o plano', 'config', null, { rotulo: `Plano ${p.nome}` });
+  res.json({ plano: id, fatura });
 });
 
-/** Cópia de segurança em JSON com todos os dados da empresa. */
+empresa.get('/faturas', soAdmin, async (req, res) => {
+  res.json({ modo: modoCobranca(), faturas: await faturasDaEmpresa(req.ctx!.empresaId) });
+});
+
+/** Modo simulado: finge o pagamento, para demonstrar e testar o ciclo da assinatura. */
+empresa.post('/faturas/:id/simular', soAdmin, async (req, res) => {
+  if (modoCobranca() !== 'simulado') throw invalido('A simulação de pagamento está desligada.');
+  const ok = await tx((c) => confirmarFatura(c, String(req.params.id), req.ctx!.empresaId));
+  if (!ok) throw invalido('Esta fatura não está em aberto.');
+  res.json({ ok: true });
+});
+
+empresa.post('/assinatura/cancelar', soAdmin, async (req, res) => {
+  await cancelarAssinatura(req.ctx!);
+  await registrar(pool, req.ctx!, 'cancelou a assinatura', 'config', null, { rotulo: 'Assinatura do Painel Gestor' });
+  res.json({ ok: true });
+});
+
+/** Cópia de segurança de todos os dados da empresa, com as fotos e artes (?fotos=0 deixa de fora). */
 empresa.get('/backup', soAdmin, async (req, res) => {
-  const e = req.ctx!.empresaId;
-  const tabelas = ['estruturas', 'paineis', 'clientes', 'contratos', 'reservas', 'artes', 'lancamentos', 'cobrancas', 'recorrencias', 'ordens_servico', 'comprovacoes', 'fotos_ponto', 'membros', 'auditoria'];
-  const out: Record<string, any> = { geradoEm: new Date().toISOString(), empresa: await q1(pool, 'SELECT id, nome, config FROM empresas WHERE id = $1', [e]) };
-  for (const t of tabelas) out[t] = await q(pool, `SELECT * FROM ${t} WHERE empresa_id = $1`, [e]);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="backup-painel-gestor-${today()}.json"`);
-  res.json(out);
+  await gerarBackup(res, req.ctx!.empresaId, req.query.fotos !== '0');
+});
+
+const uploadBackup = multer({ limits: { fileSize: 300 * 1024 * 1024 } });
+
+/** Restaura um backup nesta empresa, que precisa estar vazia. */
+empresa.post('/restaurar', soAdmin, uploadBackup.single('arquivo'), async (req, res) => {
+  if (!req.file) throw invalido('Envie o arquivo de backup (.json).');
+  res.json(await restaurarBackup(req.ctx!, req.file.buffer.toString('utf8')));
 });
 
 /* ---- usuários e convites ---- */
+const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem I, O, 0 e 1, que se confundem
 export const novoConvite = (nome: string) =>
-  `${(nome || 'USR').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X')}-${randomBytes(3).toString('hex').toUpperCase().slice(0, 4)}`;
+  `${(nome || 'USR').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X')}-${[...randomBytes(12)].map((b) => LETRAS[b % 32]).join('').replace(/(.{4})(?=.)/g, '$1-')}`;
+export const validadeConvite = () => new Date(Date.now() + 7 * 864e5);
 
 export const defMembros: DefRecurso = {
   recurso: 'membros', rota: 'membros', tabela: 'membros', nome: 'Usuário',
@@ -73,7 +100,7 @@ export const defMembros: DefRecurso = {
   }),
   select: `SELECT t.*, u.email AS email_conta, c.nome AS cliente_nome FROM membros t LEFT JOIN usuarios u ON u.id = t.usuario_id LEFT JOIN clientes c ON c.id = t.cliente_id`,
   ordem: `t.perfil = 'cliente', t.nome`,
-  extras: ['convite'],
+  extras: ['convite', 'conviteExpira'],
   rotulo: (r) => r.nome,
   async antes(c, ctx, d, anterior) {
     const perfil = d.perfil ?? anterior?.perfil;
@@ -89,14 +116,14 @@ export const defMembros: DefRecurso = {
       const n = await q1<any>(c, `SELECT count(*)::int AS n FROM membros WHERE empresa_id = $1 AND perfil = 'admin' AND ativo AND excluido_em IS NULL AND id <> $2`, [ctx.empresaId, anterior.id]);
       if (!n.n) throw invalido('A empresa precisa de pelo menos um administrador.');
     }
-    if (!anterior) (d as any).convite = novoConvite(d.nome);
+    if (!anterior) { d.convite = novoConvite(d.nome); d.conviteExpira = validadeConvite(); }
   },
   /** Convite novo com e-mail: manda o link de acesso (sem segurar a resposta). */
   async depois(_c, ctx, m, anterior) {
     if (anterior || !m.email || !m.convite) return;
     const url = `${env.appUrl}/entrar?convite=${m.convite}`;
     const quem = m.perfil === 'cliente' ? 'acompanhar suas campanhas, fotos e pagamentos' : `usar o sistema como ${PERFIS[m.perfil as Perfil].nome.toLowerCase()}`;
-    const e = modelo(`Convite de ${ctx.cfg.empresa.razao || 'exibidora'}`, [`Olá, ${String(m.nome).split(' ')[0]}.`, `${ctx.autorNome} convidou você para ${quem} no Painel Gestor.`, `Seu código de convite é ${m.convite}.`], { texto: 'Criar meu acesso', url });
+    const e = modelo(`Convite de ${ctx.cfg.empresa.razao || 'exibidora'}`, [`Olá, ${String(m.nome).split(' ')[0]}.`, `${ctx.autorNome} convidou você para ${quem} no Painel Gestor.`, `Seu código de convite é ${m.convite}. Ele vale por 7 dias.`], { texto: 'Criar meu acesso', url });
     setImmediate(() => { enviarEmail({ para: m.email, assunto: `Convite para o Painel Gestor · ${ctx.cfg.empresa.razao}`, empresaId: ctx.empresaId, ...e }); });
   },
   async aoExcluir(c, ctx, m) {
@@ -114,7 +141,7 @@ export const rotasMembros = rotasCrud(defMembros, (r) => {
     if (!m) throw invalido('Usuário não encontrado.');
     if (m.usuarioId) throw invalido('Este usuário já ativou o acesso.');
     const convite = novoConvite(m.nome);
-    await pool.query('UPDATE membros SET convite = $2 WHERE id = $1', [m.id, convite]);
+    await pool.query('UPDATE membros SET convite = $2, convite_expira = $3 WHERE id = $1', [m.id, convite, validadeConvite()]);
     res.json({ convite });
   });
 });

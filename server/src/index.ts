@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { naEmpresa, soAdmin } from './contexto';
 import { pool } from './db';
 import { rotinas } from './dominio';
-import { env } from './env';
+import { conferirSegredo, env } from './env';
 import { tratarErros } from './http';
 import { iniciarMonitoramento } from './monitoramento';
 import { atualizarSenhaExemplo, EMPRESA_EXEMPLO, seed } from './seed';
@@ -17,7 +17,7 @@ import { auditoria } from './rotas/auditoria';
 import { auth } from './rotas/auth';
 import { anonimizarCliente, defClientes, defEstruturas, defPaineis, defRecorrencias, reajustarPrecos } from './rotas/cadastros';
 import { arquivos, campo, rotasOS } from './rotas/campo';
-import { rotasContratos } from './rotas/contratos';
+import { defItens, rotasContratos } from './rotas/contratos';
 import { empresa, rotasMembros } from './rotas/empresa';
 import { financeiro, rotasLancamentos } from './rotas/financeiro';
 import { importacao } from './rotas/importacao';
@@ -27,6 +27,9 @@ import { integracoes, webhooks } from './rotas/integracoes';
 import { cobrancasAutomaticas, notasAutomaticas } from './integracoes/automacoes';
 import { portal } from './rotas/portal';
 import { relatorios } from './rotas/relatorios';
+import { exibicoes } from './rotas/exibicoes';
+import { publico } from './rotas/publico';
+import { assinantes, gerarFaturas, webhookAsaas } from './assinatura';
 import { rotasReservas } from './rotas/reservas';
 import { tx } from './db';
 import { validar } from './http';
@@ -50,6 +53,9 @@ export function criarApp() {
 
   app.use('/api/auth', auth);
   app.use('/api/webhooks', webhooks);
+  app.post('/api/webhooks/asaas', webhookAsaas);
+  app.use('/api/publico', publico);
+  app.use('/api/assinantes', assinantes);
 
   // Tudo abaixo exige usuário logado com acesso à empresa ativa.
   const api = express.Router();
@@ -72,6 +78,8 @@ export function criarApp() {
   api.use('/recorrencias', rotasCrud(defRecorrencias));
   api.use('/reservas', rotasReservas);
   api.use('/contratos', rotasContratos);
+  api.use('/contrato-itens', rotasCrud(defItens));
+  api.use('/exibicoes', exibicoes);
   api.use('/lancamentos', rotasLancamentos);
   api.use('/financeiro', financeiro);
   api.use('/os', rotasOS);
@@ -93,6 +101,8 @@ export function criarApp() {
   const dir = path.dirname(fileURLToPath(import.meta.url));
   const web = [path.resolve(dir, '../../web/dist'), path.resolve(dir, '../web/dist')].find((p) => existsSync(p));
   if (web) {
+    // O service worker nunca pode ficar preso em cache, senão o celular não recebe versões novas.
+    app.get('/sw.js', (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(web, 'sw.js')); });
     app.use(express.static(web, { index: false, maxAge: '1h' }));
     app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(web, 'index.html')));
   }
@@ -103,12 +113,14 @@ export function criarApp() {
 
 const ehPrincipal = /^index\.(ts|js)$/.test(path.basename(process.argv[1] || ''));
 if (ehPrincipal) {
+  conferirSegredo(env.jwtSecret, env.producao);
   const app = criarApp();
   app.listen(env.port, () => console.log(`Painel Gestor rodando em http://localhost:${env.port}`));
   const rodar = async () => {
     try {
       const n = await rotinas(pool);
       if (n) console.log(`[rotinas] ${n} opção(ões) vencida(s) liberada(s)`);
+      await gerarFaturas();
       const c = await cobrancasAutomaticas();
       if (c) console.log(`[rotinas] ${c} cobrança(s) enviada(s) pelo WhatsApp`);
       const nf = await notasAutomaticas();

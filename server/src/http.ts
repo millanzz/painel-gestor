@@ -24,8 +24,9 @@ export function tratarErros(err: any, req: Request, res: Response, _next: NextFu
   if (err instanceof ErroApi) return res.status(err.status).json({ erro: err.message, detalhe: err.detalhe });
   if (err?.code === '23505') return res.status(409).json({ erro: 'Já existe um registro com este código ou número.' });
   if (err?.code === '23503') return res.status(409).json({ erro: 'Este registro está ligado a outros e não pode ser alterado assim.' });
+  if (err?.code === '22003' || err?.code === '22P02') return res.status(422).json({ erro: 'Algum número ou código está em formato inválido.' });
   if (err?.code === '23514') return res.status(422).json({ erro: 'Algum valor está fora do permitido.' });
-  if (err?.type === 'entity.too.large') return res.status(413).json({ erro: 'Arquivo grande demais.' });
+  if (err?.type === 'entity.too.large' || err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ erro: 'Arquivo grande demais.' });
   console.error(err);
   reportarErro(err, { metodo: req.method, rota: req.originalUrl, empresa: req.ctx?.empresaId, perfil: req.ctx?.perfil });
   res.status(500).json({ erro: 'Algo deu errado do nosso lado. Tente de novo.' });

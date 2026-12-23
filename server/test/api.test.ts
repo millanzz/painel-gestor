@@ -235,7 +235,7 @@ describe('campo', () => {
     assert.equal(up.status, 201, JSON.stringify(up.dados));
     assert.equal(up.dados.verificacao, 'sem_gps');
     const os2 = await carlos.get(`/api/os/${os.id}`);
-    assert.equal(os2.dados.status, 'concluida');
+    assert.equal(os2.dados.status, 'conferencia', 'sem localização, o serviço espera conferência');
   });
 });
 

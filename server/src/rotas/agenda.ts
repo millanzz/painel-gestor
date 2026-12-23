@@ -23,7 +23,7 @@ agenda.get('/', ler('reservas'), async (req, res) => {
   });
   const de = colunas[0].ini, ate = colunas[n - 1].fim;
   const faces = await q<any>(pool,
-    `SELECT p.id, p.codigo, p.tipo, p.slots, p.status, p.valor_bi, p.sentido, e.endereco, e.bairro, e.cidade, e.lat, e.lng
+    `SELECT p.id, p.codigo, p.tipo, p.slots, p.status, p.valor_bi, p.preco_modo, p.valor_mes, p.sentido, e.endereco, e.bairro, e.cidade, e.lat, e.lng
        FROM paineis p LEFT JOIN estruturas e ON e.id = p.estrutura_id
       WHERE p.empresa_id = $1 AND p.excluido_em IS NULL ORDER BY e.cidade NULLS LAST, p.codigo`, [ctx.empresaId]);
   const reservas = await q<any>(pool,

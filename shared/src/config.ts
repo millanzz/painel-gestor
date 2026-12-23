@@ -6,7 +6,7 @@ export interface ConfigEmpresa {
   empresa: { razao: string; cnpj: string; cidade: string; uf: string; email: string; telefone: string };
   pix: { chave: string; nome: string; cidade: string };
   calendario: CalendarioBI;
-  /** Dias que uma opção (pré-reserva) segura a face. */
+  /** Dias que uma proposta vale. É o mesmo prazo em que ela segura as faces em opção. */
   opcaoDias: number;
   /** Dias antes da colagem em que a arte precisa chegar. */
   artePrazoDias: number;
@@ -27,7 +27,7 @@ export interface ConfigEmpresa {
   /** Dias de atraso a partir dos quais o cliente fica bloqueado para novas reservas. */
   bloqueioDias: number;
   nfse: { codigoServico: string; aliquota: number; emissorUrl: string; descricao: string };
-  plano: { id: string; status: 'trial' | 'ativo' | 'vencido'; trialAte: string; proximaCobranca: string };
+  plano: { id: string; status: 'trial' | 'ativo' | 'vencido'; trialAte: string; proximaCobranca: string; assinaturaId?: string; clienteId?: string };
 }
 
 export const CONFIG_PADRAO: ConfigEmpresa = {

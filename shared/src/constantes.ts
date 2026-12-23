@@ -35,6 +35,7 @@ export const CONTRATO_ETAPAS = ['proposta', 'aprovada', 'ativo', 'encerrado'] as
 export const OS_ST: Record<string, [string, Tom]> = {
   aberta: ['Aberta', 'warn'],
   andamento: ['Em andamento', 'info'],
+  conferencia: ['Em conferência', 'warn'],
   concluida: ['Concluída', 'ok'],
 };
 
@@ -59,6 +60,7 @@ export const ARTE_LBL: Record<string, string> = Object.fromEntries(ARTE_ST);
 
 export const FIN_CAT = [
   ['contrato', 'Contrato'],
+  ['producao', 'Produção (impressão, lona, instalação)'],
   ['multa', 'Multa'],
   ['aluguel', 'Aluguel de terreno'],
   ['energia', 'Energia'],
@@ -71,10 +73,27 @@ export const FIN_CAT = [
 ] as const;
 export const FIN_CAT_LBL: Record<string, string> = Object.fromEntries(FIN_CAT);
 
+/** Itens de produção cobrados à parte da veiculação. */
+export const ITEM_TIPOS = [
+  ['impressao', 'Impressão'],
+  ['lona', 'Lona'],
+  ['instalacao', 'Instalação / troca'],
+  ['criacao', 'Criação da arte'],
+  ['frete', 'Frete'],
+  ['outro', 'Outro'],
+] as const;
+export const ITEM_LBL: Record<string, string> = Object.fromEntries(ITEM_TIPOS);
+
+export const FOTO_SIT: Record<string, [string, Tom]> = {
+  aprovada: ['Conferida', 'ok'],
+  pendente: ['Aguardando conferência', 'warn'],
+  recusada: ['Recusada', 'bad'],
+};
+
 export const VERIFICACAO: Record<string, [string, Tom]> = {
   ok: ['No local', 'ok'],
   longe: ['Fora do local', 'bad'],
-  sem_gps: ['Sem GPS na foto', 'warn'],
+  sem_gps: ['Sem localização', 'warn'],
   sem_ponto: ['Ponto sem coordenadas', 'warn'],
 };
 

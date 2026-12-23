@@ -25,7 +25,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://painel:painel@db:5432/painel_gestor
-      JWT_SECRET: troque-este-segredo-em-producao
+      JWT_SECRET: ${JWT_SECRET:-}   # defina no .env: texto aleatório com 24 caracteres ou mais
       NODE_ENV: production
       PORT: 3000
       APP_URL: http://localhost:3000

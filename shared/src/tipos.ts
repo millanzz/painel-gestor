@@ -14,7 +14,7 @@ export interface Estrutura extends Base {
 
 export interface Painel extends Base {
   estruturaId: string | null; codigo: string; face: string; tipo: string;
-  largura: number | null; altura: number | null; iluminado: boolean; valorBi: number;
+  largura: number | null; altura: number | null; iluminado: boolean; valorBi: number; precoModo?: string; valorMes?: number | null;
   status: 'ativo' | 'inativo'; sentido: string; slots: number;
   insercaoSeg: number | null; loopSeg: number | null; horasDia: number | null; obs: string;
   // vindos da estrutura (somente leitura)
@@ -65,7 +65,7 @@ export interface Recorrencia extends Base {
 export interface OrdemServico extends Base {
   painelId: string; reservaId: string | null; contratoId: string | null; tipo: string;
   abertura: string; prazo: string | null; responsavel: string; membroId: string | null;
-  status: 'aberta' | 'andamento' | 'concluida'; custo: number; descricao: string;
+  status: 'aberta' | 'andamento' | 'conferencia' | 'concluida'; custo: number; descricao: string;
   concluidaEm: string | null; despesaId: string | null;
   painelCodigo?: string; endereco?: string; cidade?: string; lat?: number | null; lng?: number | null; campanha?: string;
 }
@@ -73,7 +73,7 @@ export interface OrdemServico extends Base {
 export interface Comprovacao extends Base {
   reservaId: string | null; painelId: string; contratoId: string | null; data: string; membroId: string | null;
   tipo: string; arquivoId: string; exif: { lat?: number; lng?: number; dataHora?: string };
-  verificacao: 'ok' | 'longe' | 'sem_gps' | 'sem_ponto'; distanciaM: number | null; painelCodigo?: string; endereco?: string;
+  situacao: 'aprovada' | 'pendente' | 'recusada'; verificacao: 'ok' | 'longe' | 'sem_gps' | 'sem_ponto'; distanciaM: number | null; painelCodigo?: string; endereco?: string;
 }
 
 export interface Membro extends Base {
@@ -90,6 +90,8 @@ export interface Sessao {
   perfil: Perfil | null;
   membroId: string | null;
   clienteId: string | null;
+  /** Administra as assinaturas de todas as empresas do sistema. */
+  dono: boolean;
   /** O usuário ainda não aceitou a versão atual dos termos. */
   termosPendentes: boolean;
 }

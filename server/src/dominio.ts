@@ -12,7 +12,7 @@ import { invalido } from './http';
 export const cal = (cfg: ConfigEmpresa) => criarCalendario(cfg.calendario);
 
 /** Condição SQL: a reserva segura a face (confirmada ou opção dentro da validade). */
-export const SQL_OCUPA = `(r.status = 'confirmado' OR (r.status = 'reservado' AND (r.validade IS NULL OR r.validade >= CURRENT_DATE)))`;
+export const SQL_OCUPA = `(r.status = 'confirmado' OR (r.status = 'reservado' AND (r.validade IS NULL OR r.validade >= hoje())))`;
 
 interface ReservaBase { id?: string | null; painelId: string; ini: string; fim: string; slots?: number; status?: string; contratoId?: string | null; campanha?: string }
 
@@ -49,10 +49,10 @@ export async function conflitos(c: Db, empresaId: string, r: ReservaBase, travar
 
 export async function atrasoCliente(c: Db, empresaId: string, clienteId: string) {
   const r = await q1<any>(c,
-    `SELECT COALESCE(MAX(CURRENT_DATE - l.vencimento), 0) AS dias, COALESCE(SUM(l.valor), 0) AS valor
+    `SELECT COALESCE(MAX(hoje() - l.vencimento), 0) AS dias, COALESCE(SUM(l.valor), 0) AS valor
        FROM lancamentos l JOIN contratos k ON k.id = l.contrato_id
       WHERE l.empresa_id = $1 AND l.tipo = 'receita' AND l.status = 'aberto' AND l.excluido_em IS NULL
-        AND l.vencimento < CURRENT_DATE AND (k.cliente_id = $2 OR k.agencia_id = $2)`,
+        AND l.vencimento < hoje() AND (k.cliente_id = $2 OR k.agencia_id = $2)`,
     [empresaId, clienteId]);
   return { dias: Number(r?.dias || 0), valor: Number(r?.valor || 0) };
 }
@@ -137,16 +137,56 @@ export async function reservasDoContrato(c: Db, empresaId: string, contratoId: s
 }
 
 export async function mapaPrecos(c: Db, empresaId: string): Promise<Map<string, PainelPreco>> {
-  const ps = await q<any>(c, 'SELECT id, tipo, valor_bi, slots FROM paineis WHERE empresa_id = $1', [empresaId]);
-  return new Map(ps.map((p) => [p.id, { tipo: p.tipo, valorBi: p.valorBi, slots: p.slots }]));
+  const ps = await q<any>(c, 'SELECT id, tipo, valor_bi, slots, preco_modo, valor_mes FROM paineis WHERE empresa_id = $1', [empresaId]);
+  return new Map(ps.map((p) => [p.id, p]));
 }
 
 /** Resumo de preço de um contrato a partir das reservas atuais. */
-export async function resumoContrato(c: Db, ctx: Ctx, k: { id: string; valor: number; agenciaId?: string | null; vendedorId?: string | null }) {
-  const rs = await reservasDoContrato(c, ctx.empresaId, k.id);
+export async function resumoContrato(c: Db, ctx: Ctx, k: { id: string; valor: number; status?: string; agenciaId?: string | null; vendedorId?: string | null }) {
+  // Num contrato ativo, faces ainda em opção são um aditivo pendente e não entram na conta.
+  const rs = (await reservasDoContrato(c, ctx.empresaId, k.id)).filter((r) => k.status !== 'ativo' || r.status === 'confirmado');
   const precos = await mapaPrecos(c, ctx.empresaId);
   const ag = k.agenciaId ? await q1<any>(c, 'SELECT comissao FROM clientes WHERE id = $1', [k.agenciaId]) : null;
   return { reservas: rs, ...calcularContrato(ctx.cfg, k.valor, rs, precos, { comissaoAgenciaPct: ag ? +ag.comissao : 0, temVendedor: !!k.vendedorId }) };
+}
+
+/** Até quando uma opção segura a face. Proposta aceita ou aprovada segura até o PI (null). */
+export async function validadeOpcao(c: Db, ctx: Ctx, contratoId: string | null | undefined): Promise<string | null> {
+  const padrao = addDays(today(), +ctx.cfg.opcaoDias || 5);
+  if (!contratoId) return padrao;
+  const k = await q1<any>(c, 'SELECT status, validade_proposta, aceito_em FROM contratos WHERE id = $1 AND empresa_id = $2', [contratoId, ctx.empresaId]);
+  if (!k) return padrao;
+  if (['aprovacao', 'aprovada'].includes(k.status) || (k.status === 'proposta' && k.aceitoEm)) return null;
+  if (k.status === 'proposta' && k.validadeProposta && k.validadeProposta >= today()) return k.validadeProposta;
+  return padrao;
+}
+
+/** Iguala a validade das opções do contrato à situação dele (depois de aceite, aprovação ou mudança de prazo). */
+export async function alinharOpcoes(c: Db, ctx: Ctx, contratoId: string) {
+  await c.query(`UPDATE reservas SET validade = $2, atualizado_em = now() WHERE contrato_id = $1 AND status = 'reservado' AND (validade IS NULL OR validade >= hoje()) AND excluido_em IS NULL`,
+    [contratoId, await validadeOpcao(c, ctx, contratoId)]);
+}
+
+/** Faces do contrato que perderam a opção: ele não pode avançar sem resolver isso. */
+export async function opcoesVencidas(c: Db, contratoId: string) {
+  return q<any>(c, `SELECT r.*, p.codigo AS painel_codigo FROM reservas r JOIN paineis p ON p.id = r.painel_id
+     WHERE r.contrato_id = $1 AND r.excluido_em IS NULL AND (r.status = 'expirada' OR (r.status = 'reservado' AND r.validade < hoje())) ORDER BY p.codigo`, [contratoId]);
+}
+
+/** O cliente aceitou uma versão; se valor, faces ou produção mudam, ele precisa aceitar de novo. */
+export async function anularAceite(c: Db, ctx: Ctx, contratoId: string | null | undefined, motivo: string) {
+  if (!contratoId) return;
+  const k = await q1<any>(c, `UPDATE contratos SET aceito_em = NULL, aceito_por = NULL, aceite = NULL, atualizado_em = now()
+     WHERE id = $1 AND empresa_id = $2 AND aceito_em IS NOT NULL AND status IN ('proposta','aprovacao','aprovada') RETURNING id, numero, campanha`, [contratoId, ctx.empresaId]);
+  if (!k) return;
+  await registrar(c, ctx, 'anulou o aceite do cliente', 'contratos', k, { rotulo: `${k.numero} · ${motivo}`, contratoId: k.id });
+  await alinharOpcoes(c, ctx, contratoId);
+}
+
+/** Total de produção (impressão, lona, instalação) cobrado à parte. */
+export async function totalProducao(c: Db, contratoId: string) {
+  const r = await q1<any>(c, `SELECT COALESCE(sum(round(quantidade * valor_unitario, 2)), 0) AS v, COALESCE(sum(round(quantidade * custo_unitario, 2)), 0) AS custo FROM contrato_itens WHERE contrato_id = $1 AND excluido_em IS NULL`, [contratoId]);
+  return { valor: Number(r?.v || 0), custo: Number(r?.custo || 0) };
 }
 
 /** Material que a gráfica precisa entregar para as faces do contrato. */
@@ -178,8 +218,8 @@ export async function garantirArte(c: PoolClient, ctx: Ctx, contratoId: string) 
 }
 
 /** Ao receber uma parcela, lança a comissão do vendedor e a da agência. */
-export async function aposBaixa(c: PoolClient, ctx: Ctx, f: { id: string; tipo: string; contratoId: string | null; valor: number; descricao: string }) {
-  if (f.tipo !== 'receita' || !f.contratoId) return;
+export async function aposBaixa(c: PoolClient, ctx: Ctx, f: { id: string; tipo: string; categoria?: string; contratoId: string | null; valor: number; descricao: string }) {
+  if (f.tipo !== 'receita' || !f.contratoId || f.categoria === 'producao') return; // produção não gera comissão
   const k = await q1<any>(c, 'SELECT * FROM contratos WHERE id = $1 AND empresa_id = $2', [f.contratoId, ctx.empresaId]);
   if (!k) return;
   const ja = await q<any>(c, 'SELECT comissao_tipo FROM lancamentos WHERE comissao_de = $1 AND excluido_em IS NULL', [f.id]);
@@ -204,14 +244,22 @@ export async function aposBaixa(c: PoolClient, ctx: Ctx, f: { id: string; tipo: 
   }
 }
 
-/** Conclui a OS de colagem/retirada quando a equipe envia a foto da reserva. */
-export async function concluirOSPelaFoto(c: PoolClient, reservaId: string | null, tipo: string) {
+/** Desfaz a comissão quando o pagamento da parcela é estornado. */
+export async function aposEstorno(c: PoolClient, ctx: Ctx, f: { id: string }) {
+  const cs = await q<any>(c, `SELECT id, status, descricao FROM lancamentos WHERE comissao_de = $1 AND empresa_id = $2 AND excluido_em IS NULL AND status <> 'cancelado'`, [f.id, ctx.empresaId]);
+  const paga = cs.find((x) => x.status === 'pago');
+  if (paga) throw invalido(`"${paga.descricao}" já foi paga. Reabra essa comissão antes de estornar a parcela.`);
+  for (const x of cs) await c.query(`UPDATE lancamentos SET excluido_em = now(), excluido_por = 'estorno da parcela' WHERE id = $1`, [x.id]);
+}
+
+/** Atualiza a OS de colagem/retirada quando a equipe envia a foto da reserva. */
+export async function concluirOSPelaFoto(c: PoolClient, reservaId: string | null, tipo: string, status: 'concluida' | 'conferencia') {
   if (!reservaId) return;
   const tipos = tipo === 'retirada' ? ['retirada'] : ['colagem', 'conteudo'];
   await c.query(
-    `UPDATE ordens_servico SET status = 'concluida', concluida_em = CURRENT_DATE, atualizado_em = now()
+    `UPDATE ordens_servico SET status = $3, concluida_em = CASE WHEN $3 = 'concluida' THEN hoje() END, atualizado_em = now()
       WHERE reserva_id = $1 AND tipo = ANY($2) AND status <> 'concluida' AND excluido_em IS NULL`,
-    [reservaId, tipos]);
+    [reservaId, tipos, status]);
 }
 
 /**
@@ -220,8 +268,8 @@ export async function concluirOSPelaFoto(c: PoolClient, reservaId: string | null
  */
 export async function rotinas(c: Db) {
   const exp = await q<any>(c,
-    `UPDATE reservas r SET status = 'expirada', expirada_em = CURRENT_DATE, atualizado_em = now()
-      WHERE r.status = 'reservado' AND r.validade < CURRENT_DATE AND r.excluido_em IS NULL
+    `UPDATE reservas r SET status = 'expirada', expirada_em = hoje(), atualizado_em = now()
+      WHERE r.status = 'reservado' AND r.validade < hoje() AND r.excluido_em IS NULL
       RETURNING r.id, r.empresa_id, r.contrato_id, r.campanha`);
   for (const r of exp) {
     await c.query(
@@ -233,7 +281,7 @@ export async function rotinas(c: Db) {
     `UPDATE contratos k SET status = 'encerrado', atualizado_em = now()
       WHERE k.status = 'ativo' AND k.excluido_em IS NULL
         AND EXISTS (SELECT 1 FROM reservas r WHERE r.contrato_id = k.id AND r.excluido_em IS NULL AND r.status = 'confirmado')
-        AND NOT EXISTS (SELECT 1 FROM reservas r WHERE r.contrato_id = k.id AND r.excluido_em IS NULL AND r.status = 'confirmado' AND r.fim >= CURRENT_DATE)`);
+        AND NOT EXISTS (SELECT 1 FROM reservas r WHERE r.contrato_id = k.id AND r.excluido_em IS NULL AND r.status = 'confirmado' AND r.fim >= hoje())`);
   return exp.length;
 }
 

@@ -6,7 +6,7 @@ import { registrar } from '../auditoria';
 import { editar, ler, type Ctx } from '../contexto';
 import { buscar, rotasCrud, salvar, type DefRecurso } from '../crud';
 import { inserir, pool, q, q1, tx } from '../db';
-import { aposBaixa } from '../dominio';
+import { aposBaixa, aposEstorno } from '../dominio';
 import { env } from '../env';
 import { enviarCobranca } from '../integracoes/automacoes';
 import { cancelarNota, consultarNota, emitirNota } from '../integracoes/nfse';
@@ -44,7 +44,9 @@ export const defLancamentos: DefRecurso = {
   },
   async depois(c, ctx, f, anterior) {
     if (f.status === 'pago' && anterior?.status !== 'pago') await aposBaixa(c, ctx, f);
+    if (f.status !== 'pago' && anterior?.status === 'pago') await aposEstorno(c, ctx, f);
   },
+  async aoExcluir(c, ctx, f) { await aposEstorno(c, ctx, f); },
   filtro(req, params) {
     let s = '';
     const add = (col: string, v: unknown, op = '=') => { params.push(v); s += ` AND ${col} ${op} $${params.length}`; };
@@ -127,21 +129,21 @@ financeiro.get('/resumo', ler('lancamentos'), async (req, res) => {
   const e = req.ctx!.empresaId;
   const t = await q1<any>(pool,
     `SELECT
-       COALESCE(sum(valor) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento BETWEEN CURRENT_DATE AND CURRENT_DATE + 30),0) AS a_receber_30,
-       count(*) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento BETWEEN CURRENT_DATE AND CURRENT_DATE + 30)::int AS n_receber_30,
-       COALESCE(sum(valor) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento < CURRENT_DATE),0) AS atrasado,
-       count(*) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento < CURRENT_DATE)::int AS n_atrasado,
-       COALESCE(sum(valor) FILTER (WHERE tipo='receita' AND status='pago' AND date_trunc('month', pago_em) = date_trunc('month', CURRENT_DATE)),0) AS recebido_mes,
-       COALESCE(sum(valor) FILTER (WHERE tipo='despesa' AND status='aberto' AND vencimento <= CURRENT_DATE + 30),0) AS a_pagar_30
+       COALESCE(sum(valor) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento BETWEEN hoje() AND hoje() + 30),0) AS a_receber_30,
+       count(*) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento BETWEEN hoje() AND hoje() + 30)::int AS n_receber_30,
+       COALESCE(sum(valor) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento < hoje()),0) AS atrasado,
+       count(*) FILTER (WHERE tipo='receita' AND status='aberto' AND vencimento < hoje())::int AS n_atrasado,
+       COALESCE(sum(valor) FILTER (WHERE tipo='receita' AND status='pago' AND date_trunc('month', pago_em) = date_trunc('month', hoje())),0) AS recebido_mes,
+       COALESCE(sum(valor) FILTER (WHERE tipo='despesa' AND status='aberto' AND vencimento <= hoje() + 30),0) AS a_pagar_30
      FROM lancamentos WHERE empresa_id = $1 AND excluido_em IS NULL`, [e]);
   const semanas = await q<any>(pool,
     `WITH s AS (SELECT generate_series(0, 5) AS i)
-     SELECT s.i, (date_trunc('week', CURRENT_DATE) + s.i * interval '7 days')::date AS ini,
+     SELECT s.i, (date_trunc('week', hoje()) + s.i * interval '7 days')::date AS ini,
             COALESCE(sum(l.valor) FILTER (WHERE l.tipo = 'receita'), 0) AS entradas,
             COALESCE(sum(l.valor) FILTER (WHERE l.tipo = 'despesa'), 0) AS saidas
        FROM s LEFT JOIN lancamentos l ON l.empresa_id = $1 AND l.excluido_em IS NULL AND l.status = 'aberto'
-        AND l.vencimento >= date_trunc('week', CURRENT_DATE) + s.i * interval '7 days'
-        AND l.vencimento <  date_trunc('week', CURRENT_DATE) + (s.i + 1) * interval '7 days'
+        AND l.vencimento >= date_trunc('week', hoje()) + s.i * interval '7 days'
+        AND l.vencimento <  date_trunc('week', hoje()) + (s.i + 1) * interval '7 days'
       GROUP BY s.i ORDER BY s.i`, [e]);
   res.json({ ...t, semanas });
 });

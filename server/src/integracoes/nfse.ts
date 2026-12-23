@@ -85,7 +85,7 @@ export async function aplicarRetorno(db: Db, ref: string, d: any, n?: ConfigNfse
     const base = n ? baseFocus(n) : '';
     const xml = d.caminho_xml_nota_fiscal ? (String(d.caminho_xml_nota_fiscal).startsWith('http') ? d.caminho_xml_nota_fiscal : base + d.caminho_xml_nota_fiscal) : null;
     await db.query(
-      `UPDATE lancamentos SET nf_status = 'emitida', nf_numero = $2, nf_data = COALESCE($3::date, CURRENT_DATE), nf_link = $4, nf_xml = $5, nf_codigo_verificacao = $6, nf_erro = NULL, atualizado_em = now()
+      `UPDATE lancamentos SET nf_status = 'emitida', nf_numero = $2, nf_data = COALESCE($3::date, hoje()), nf_link = $4, nf_xml = $5, nf_codigo_verificacao = $6, nf_erro = NULL, atualizado_em = now()
         WHERE nf_ref = $1`,
       [ref, d.numero ? String(d.numero) : null, d.data_emissao ? String(d.data_emissao).slice(0, 10) : null, d.url || d.url_danfse || null, xml, d.codigo_verificacao || null]);
     return 'emitida';
@@ -117,7 +117,7 @@ export async function emitirNota(empresaId: string, lancamentoId: string) {
   if (n.provedor === 'simulado') {
     const seq = await q1<any>(pool, `SELECT COALESCE(max(nf_numero::int), 9000) + 1 AS n FROM lancamentos WHERE empresa_id = $1 AND nf_simulada AND nf_numero ~ '^\\d+$'`, [empresaId]);
     await pool.query(
-      `UPDATE lancamentos SET nf_status = 'emitida', nf_ref = $2, nf_numero = $3, nf_data = CURRENT_DATE, nf_codigo_verificacao = $4, nf_simulada = true, nf_erro = NULL, nf_link = NULL, atualizado_em = now() WHERE id = $1`,
+      `UPDATE lancamentos SET nf_status = 'emitida', nf_ref = $2, nf_numero = $3, nf_data = hoje(), nf_codigo_verificacao = $4, nf_simulada = true, nf_erro = NULL, nf_link = NULL, atualizado_em = now() WHERE id = $1`,
       [lancamentoId, ref, String(seq.n), randomBytes(4).toString('hex').toUpperCase()]);
     return { status: 'emitida', numero: String(seq.n), simulada: true };
   }

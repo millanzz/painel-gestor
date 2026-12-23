@@ -23,21 +23,39 @@ export async function alertas(ctx: Ctx): Promise<Alerta[]> {
     for (const r of await q<any>(pool,
       `SELECT r.validade, r.campanha, r.contrato_id, p.codigo, c.nome AS cliente FROM reservas r JOIN paineis p ON p.id = r.painel_id
          LEFT JOIN contratos k ON k.id = r.contrato_id LEFT JOIN clientes c ON c.id = k.cliente_id
-        WHERE r.empresa_id = $1 AND r.status = 'reservado' AND r.excluido_em IS NULL AND r.validade BETWEEN CURRENT_DATE AND CURRENT_DATE + 2 ORDER BY r.validade`, [e])) {
+        WHERE r.empresa_id = $1 AND r.status = 'reservado' AND r.excluido_em IS NULL AND r.validade BETWEEN hoje() AND hoje() + 2 ORDER BY r.validade`, [e])) {
       const d = daysIncl(t, r.validade) - 1;
       add('warn', d === 0 ? 'Vence hoje' : d === 1 ? 'Vence amanhã' : `Vence em ${d}d`, `Opção de ${r.codigo} · ${r.campanha}`, `${r.cliente || 'Cliente'} ainda não confirmou.`, 'Confirmar', r.contratoId ? `/contratos/${r.contratoId}` : '/agenda');
     }
     for (const r of await q<any>(pool,
       `SELECT DISTINCT ON (r.painel_id) r.painel_id, r.contrato_id, r.campanha, r.ini, p.codigo, c.nome AS cliente
          FROM reservas r JOIN paineis p ON p.id = r.painel_id LEFT JOIN contratos k ON k.id = r.contrato_id LEFT JOIN clientes c ON c.id = k.cliente_id
-        WHERE r.empresa_id = $1 AND r.status = 'fila' AND r.excluido_em IS NULL AND r.fim >= CURRENT_DATE
+        WHERE r.empresa_id = $1 AND r.status = 'fila' AND r.excluido_em IS NULL AND r.fim >= hoje()
           AND NOT EXISTS (SELECT 1 FROM reservas o WHERE o.painel_id = r.painel_id AND o.excluido_em IS NULL AND o.id <> r.id
-                            AND (o.status = 'confirmado' OR (o.status = 'reservado' AND (o.validade IS NULL OR o.validade >= CURRENT_DATE)))
+                            AND (o.status = 'confirmado' OR (o.status = 'reservado' AND (o.validade IS NULL OR o.validade >= hoje())))
                             AND o.ini <= r.fim AND o.fim >= r.ini)
         ORDER BY r.painel_id, r.criado_em`, [e]))
       add('info', 'Fila', `${r.codigo} ficou livre`, `${r.cliente || 'Cliente'} é o próximo da fila para ${fdate(r.ini)}.`, 'Oferecer', r.contratoId ? `/contratos/${r.contratoId}` : '/agenda');
-    for (const k of await q<any>(pool, `SELECT k.id, k.numero, c.nome AS cliente FROM contratos k JOIN clientes c ON c.id = k.cliente_id WHERE k.empresa_id = $1 AND k.status = 'proposta' AND k.validade_proposta < CURRENT_DATE AND k.excluido_em IS NULL`, [e]))
+    for (const k of await q<any>(pool, `SELECT k.id, k.numero, c.nome AS cliente FROM contratos k JOIN clientes c ON c.id = k.cliente_id WHERE k.empresa_id = $1 AND k.status = 'proposta' AND k.validade_proposta < hoje() AND k.excluido_em IS NULL`, [e]))
       add('info', 'Proposta', `Proposta vencida · ${k.numero}`, k.cliente, 'Renovar prazo', `/contratos/${k.id}`);
+  }
+
+  if (['admin', 'comercial'].includes(p)) {
+    for (const k of await q<any>(pool,
+      `SELECT k.id, k.numero, k.campanha, k.status, c.nome AS cliente, k.aceito_em, k.recusado_em FROM contratos k JOIN clientes c ON c.id = k.cliente_id
+        WHERE k.empresa_id = $1 AND k.excluido_em IS NULL AND (k.status = 'aprovada' OR (k.status = 'proposta' AND (k.aceito_em IS NOT NULL OR k.recusado_em > now() - interval '15 days')))`, [e])) {
+      if (k.status === 'aprovada') add('warn', 'Emitir PI', `Falta emitir o PI · ${k.campanha}`, `${k.cliente}. As faces ficam presas até a emissão.`, 'Emitir', `/contratos/${k.id}`);
+      else if (k.aceitoEm) add('bad', 'Aceita', `Cliente aceitou · ${k.campanha}`, `${k.numero} · ${k.cliente}. Aprove e emita o PI.`, 'Aprovar', `/contratos/${k.id}`);
+      else add('info', 'Recusada', `Cliente recusou · ${k.campanha}`, `${k.numero} · ${k.cliente}.`, 'Ver motivo', `/contratos/${k.id}`);
+    }
+    const venc = await q<any>(pool, `SELECT k.id, k.campanha, string_agg(p.codigo, ', ' ORDER BY p.codigo) AS faces FROM reservas r JOIN contratos k ON k.id = r.contrato_id JOIN paineis p ON p.id = r.painel_id
+        WHERE r.empresa_id = $1 AND r.status = 'expirada' AND r.excluido_em IS NULL AND k.excluido_em IS NULL AND k.status IN ('proposta','aprovada','ativo') AND r.fim >= hoje() GROUP BY k.id, k.campanha`, [e]);
+    for (const k of venc) add('warn', 'Opção venceu', `Faces liberadas · ${k.campanha}`, k.faces, 'Reativar', `/contratos/${k.id}`);
+    const pend = await q<any>(pool, `SELECT f.contrato_id, p.codigo, k.campanha FROM comprovacoes f JOIN paineis p ON p.id = f.painel_id LEFT JOIN contratos k ON k.id = f.contrato_id
+        WHERE f.empresa_id = $1 AND f.situacao = 'pendente' AND f.excluido_em IS NULL ORDER BY f.criado_em`, [e]);
+    for (const f of pend.slice(0, 5)) add('warn', 'Conferir', `Conferir foto · ${f.codigo}`, f.campanha || 'Vistoria', 'Conferir', f.contratoId ? `/contratos/${f.contratoId}#fotos` : '/campo');
+    for (const a of await q<any>(pool, `SELECT k.campanha FROM artes a JOIN contratos k ON k.id = a.contrato_id WHERE a.empresa_id = $1 AND a.excluido_em IS NULL AND a.status = 'aprovacao' AND a.aguarda = 'exibidora'`, [e]))
+      add('warn', 'Arte', `Cliente enviou a arte · ${a.campanha}`, 'Confira e aprove para a produção.', 'Conferir', '/artes');
   }
 
   if (vê('artes')) {
@@ -52,12 +70,12 @@ export async function alertas(ctx: Ctx): Promise<Alerta[]> {
   }
 
   if (vê('campo')) {
-    const late = await q1<any>(pool, `SELECT count(*)::int AS n, string_agg(DISTINCT p.codigo, ', ') AS faces FROM ordens_servico o JOIN paineis p ON p.id = o.painel_id WHERE o.empresa_id = $1 AND o.status <> 'concluida' AND o.prazo < CURRENT_DATE AND o.excluido_em IS NULL`, [e]);
+    const late = await q1<any>(pool, `SELECT count(*)::int AS n, string_agg(DISTINCT p.codigo, ', ') AS faces FROM ordens_servico o JOIN paineis p ON p.id = o.painel_id WHERE o.empresa_id = $1 AND o.status IN ('aberta','andamento') AND o.prazo < hoje() AND o.excluido_em IS NULL`, [e]);
     if (late?.n) add('bad', 'Atrasado', `${late.n} serviço(s) de campo atrasado(s)`, late.faces || '', 'Abrir roteiro', '/campo');
   }
 
   if (vê('dinheiro')) {
-    const venc = await q1<any>(pool, `SELECT count(*)::int AS n, COALESCE(sum(valor),0) AS v FROM lancamentos WHERE empresa_id = $1 AND tipo = 'receita' AND status = 'aberto' AND vencimento < CURRENT_DATE AND excluido_em IS NULL`, [e]);
+    const venc = await q1<any>(pool, `SELECT count(*)::int AS n, COALESCE(sum(valor),0) AS v FROM lancamentos WHERE empresa_id = $1 AND tipo = 'receita' AND status = 'aberto' AND vencimento < hoje() AND excluido_em IS NULL`, [e]);
     if (venc?.n) add('bad', 'Cobrar', `${venc.n} parcela(s) vencida(s)`, money(venc.v), 'Cobrar', '/dinheiro?aba=cobrar');
     const abertas = await q<any>(pool, `SELECT l.id, l.vencimento, (SELECT array_agg(etapa) FROM cobrancas cb WHERE cb.lancamento_id = l.id) AS enviadas FROM lancamentos l WHERE l.empresa_id = $1 AND l.tipo = 'receita' AND l.status = 'aberto' AND l.categoria <> 'comissao' AND l.excluido_em IS NULL`, [e]);
     const cob = abertas.filter((f) => { const { etapa } = etapaCobranca(ctx.cfg.regua, f.vencimento); return etapa != null && !(f.enviadas || []).includes(etapa); }).length;
@@ -65,7 +83,7 @@ export async function alertas(ctx: Ctx): Promise<Alerta[]> {
     const mes = t.slice(0, 7);
     const rec = await q1<any>(pool, `SELECT count(*)::int AS n FROM recorrencias r WHERE r.empresa_id = $1 AND r.ativo AND r.excluido_em IS NULL AND NOT EXISTS (SELECT 1 FROM lancamentos l WHERE l.recorrencia_id = r.id AND l.competencia = $2 AND l.excluido_em IS NULL)`, [e, mes]);
     if (rec?.n) add('warn', 'Lançar', `${rec.n} despesa(s) fixa(s) do mês não lançada(s)`, 'Aluguel, energia e outras recorrências.', 'Lançar', '/dinheiro?aba=recorrencias');
-    const nf = await q1<any>(pool, `SELECT count(*)::int AS n FROM lancamentos WHERE empresa_id = $1 AND tipo = 'receita' AND categoria <> 'comissao' AND status <> 'cancelado' AND COALESCE(nf_status,'a_emitir') = 'a_emitir' AND vencimento <= CURRENT_DATE + 5 AND excluido_em IS NULL`, [e]);
+    const nf = await q1<any>(pool, `SELECT count(*)::int AS n FROM lancamentos WHERE empresa_id = $1 AND tipo = 'receita' AND categoria <> 'comissao' AND status <> 'cancelado' AND COALESCE(nf_status,'a_emitir') = 'a_emitir' AND vencimento <= hoje() + 5 AND excluido_em IS NULL`, [e]);
     if (nf?.n) add('info', 'Nota', `${nf.n} nota(s) fiscal(is) a emitir`, 'Vencendo nos próximos 5 dias ou vencidas.', 'Emitir', '/dinheiro?aba=notas');
   }
 
@@ -113,18 +131,18 @@ inicio.get('/', interno, async (req, res) => {
   const podeDinheiro = podeVer(ctx.perfil, 'dinheiro') || podeVer(ctx.perfil, 'contratos');
   const kpi = podeDinheiro ? await q1<any>(pool,
     `SELECT
-       (SELECT COALESCE(sum(valor),0) FROM contratos WHERE empresa_id = $1 AND status IN ('aprovada','ativo','encerrado') AND date_part('year', data) = date_part('year', CURRENT_DATE) AND excluido_em IS NULL) AS vendido_ano,
-       (SELECT count(*)::int FROM contratos WHERE empresa_id = $1 AND status IN ('aprovada','ativo','encerrado') AND date_part('year', data) = date_part('year', CURRENT_DATE) AND excluido_em IS NULL) AS n_contratos_ano,
-       (SELECT COALESCE(sum(valor),0) FROM lancamentos WHERE empresa_id = $1 AND tipo='receita' AND status='aberto' AND vencimento BETWEEN CURRENT_DATE AND CURRENT_DATE + 30 AND excluido_em IS NULL) AS a_receber_30,
-       (SELECT count(*)::int FROM lancamentos WHERE empresa_id = $1 AND tipo='receita' AND status='aberto' AND vencimento BETWEEN CURRENT_DATE AND CURRENT_DATE + 30 AND excluido_em IS NULL) AS n_receber_30,
-       (SELECT COALESCE(sum(valor),0) FROM lancamentos WHERE empresa_id = $1 AND tipo='receita' AND status='aberto' AND vencimento < CURRENT_DATE AND excluido_em IS NULL) AS atrasado`, [ctx.empresaId]) : null;
+       (SELECT COALESCE(sum(valor),0) FROM contratos WHERE empresa_id = $1 AND status IN ('aprovada','ativo','encerrado') AND date_part('year', data) = date_part('year', hoje()) AND excluido_em IS NULL) AS vendido_ano,
+       (SELECT count(*)::int FROM contratos WHERE empresa_id = $1 AND status IN ('aprovada','ativo','encerrado') AND date_part('year', data) = date_part('year', hoje()) AND excluido_em IS NULL) AS n_contratos_ano,
+       (SELECT COALESCE(sum(valor),0) FROM lancamentos WHERE empresa_id = $1 AND tipo='receita' AND status='aberto' AND vencimento BETWEEN hoje() AND hoje() + 30 AND excluido_em IS NULL) AS a_receber_30,
+       (SELECT count(*)::int FROM lancamentos WHERE empresa_id = $1 AND tipo='receita' AND status='aberto' AND vencimento BETWEEN hoje() AND hoje() + 30 AND excluido_em IS NULL) AS n_receber_30,
+       (SELECT COALESCE(sum(valor),0) FROM lancamentos WHERE empresa_id = $1 AND tipo='receita' AND status='aberto' AND vencimento < hoje() AND excluido_em IS NULL) AS atrasado`, [ctx.empresaId]) : null;
   const pior = podeDinheiro ? await q1<any>(pool,
-    `SELECT c.nome, max(CURRENT_DATE - l.vencimento)::int AS dias FROM lancamentos l JOIN contratos k ON k.id = l.contrato_id JOIN clientes c ON c.id = k.cliente_id
-      WHERE l.empresa_id = $1 AND l.tipo='receita' AND l.status='aberto' AND l.vencimento < CURRENT_DATE AND l.excluido_em IS NULL
+    `SELECT c.nome, max(hoje() - l.vencimento)::int AS dias FROM lancamentos l JOIN contratos k ON k.id = l.contrato_id JOIN clientes c ON c.id = k.cliente_id
+      WHERE l.empresa_id = $1 AND l.tipo='receita' AND l.status='aberto' AND l.vencimento < hoje() AND l.excluido_em IS NULL
       GROUP BY c.nome ORDER BY sum(l.valor) DESC LIMIT 1`, [ctx.empresaId]) : null;
 
   const livres = await q<any>(pool,
-    `SELECT p.id, p.codigo, p.tipo, p.valor_bi, p.slots, e.endereco, e.cidade, p.sentido FROM paineis p LEFT JOIN estruturas e ON e.id = p.estrutura_id
+    `SELECT p.id, p.codigo, p.tipo, p.valor_bi, p.preco_modo, p.valor_mes, p.slots, e.endereco, e.cidade, p.sentido FROM paineis p LEFT JOIN estruturas e ON e.id = p.estrutura_id
       WHERE p.empresa_id = $1 AND p.status = 'ativo' AND p.excluido_em IS NULL ORDER BY p.valor_bi DESC`, [ctx.empresaId]);
   const livresAgora = livres.map((f) => {
     const rs = reservas.filter((r) => r.painelId === f.id && r.ini <= bis[0].fim && r.fim >= bis[0].ini);
